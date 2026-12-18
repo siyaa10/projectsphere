@@ -1,0 +1,28 @@
+# Environment files
+.env
+.env.local
+*.env
+!.env.example
+
+# Backend binaries and build artifacts
+/backend/bin/
+/backend/server.exe
+/backend/seed.exe
+*.exe
+*.test
+*.out
+
+# Angular frontend
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.angular/
+/frontend/coverage/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated files
+*.log

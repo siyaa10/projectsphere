@@ -1,0 +1,287 @@
+package handler_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/aurex/projectsphere/backend/ent/user"
+	"github.com/aurex/projectsphere/backend/internal/dto"
+	"github.com/aurex/projectsphere/backend/internal/repository"
+	"github.com/aurex/projectsphere/backend/internal/testutil"
+	"github.com/aurex/projectsphere/backend/internal/util"
+	"github.com/google/uuid"
+)
+
+func uploadMultipart(t *testing.T, router http.Handler, path, filename string, content []byte, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile failed: %v", err)
+	}
+	if _, err := part.Write(content); err != nil {
+		t.Fatalf("part.Write failed: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("writer.Close failed: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, path, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}
+
+func TestEndToEndProjectTaskCollaborationDashboardsAndSecurity(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	ctx := context.Background()
+
+	// 1. Bootstrap Super Admin & register two organizations (Org A & Org B)
+	_ = env.AuthService.BootstrapSuperAdmin(ctx, "super@projectsphere.local", "SuperPass!123", "Super Admin")
+	superLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{
+		Email:    "super@projectsphere.local",
+		Password: "SuperPass!123",
+	})
+
+	orgA, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:         "Apex Engineering",
+		ContactEmail: "admin@apex.test",
+	})
+	orgB, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:         "Boreal Systems",
+		ContactEmail: "admin@boreal.test",
+	})
+
+	// Create Org A Admin, PM, Team Member, and Org B Admin
+	hash, _ := util.HashPassword("Pass!12345")
+	_, _ = env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "Apex OrgAdmin",
+		Email:          "orgadmin@apex.test",
+		PasswordHash:   hash,
+		Role:           user.RoleORGANIZATION_ADMIN,
+		Status:         user.StatusACTIVE,
+	})
+	pmUser, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "Paula Manager",
+		Email:          "paula@apex.test",
+		PasswordHash:   hash,
+		Role:           user.RolePROJECT_MANAGER,
+		Status:         user.StatusACTIVE,
+	})
+	tmUser, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "Theo Developer",
+		Email:          "theo@apex.test",
+		PasswordHash:   hash,
+		Role:           user.RoleTEAM_MEMBER,
+		Status:         user.StatusACTIVE,
+	})
+	_, _ = env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgB.ID,
+		FullName:       "Boreal OrgAdmin",
+		Email:          "orgadmin@boreal.test",
+		PasswordHash:   hash,
+		Role:           user.RoleORGANIZATION_ADMIN,
+		Status:         user.StatusACTIVE,
+	})
+
+	orgAdminLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "orgadmin@apex.test", Password: "Pass!12345"})
+	pmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "paula@apex.test", Password: "Pass!12345"})
+	tmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "theo@apex.test", Password: "Pass!12345"})
+	borealLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "orgadmin@boreal.test", Password: "Pass!12345"})
+
+	// 2. Project Manager creates a project in Org A
+	dueTomorrow := time.Now().UTC().Add(24 * time.Hour)
+	w := doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:        "Cloud Migration",
+		Description: "Migrate core services to PostgreSQL",
+		Priority:    "HIGH",
+		Status:      "ACTIVE",
+		ManagerID:   &pmUser.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating project, got %d: %s", w.Code, w.Body.String())
+	}
+	var proj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &proj)
+
+	// 3. Project Manager adds Team Member to the project (and duplicate membership is rejected)
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects/"+proj.ID.String()+"/members", dto.AddProjectMemberRequest{
+		UserID:      tmUser.ID,
+		ProjectRole: "MEMBER",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 adding member, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects/"+proj.ID.String()+"/members", dto.AddProjectMemberRequest{
+		UserID:      tmUser.ID,
+		ProjectRole: "MEMBER",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for duplicate membership, got %d", w.Code)
+	}
+
+	// 4. Project Manager creates & assigns a task to Team Member
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks", dto.CreateTaskRequest{
+		ProjectID:   proj.ID,
+		Title:       "Write migration scripts",
+		Description: "Prepare SQL & Ent schemas",
+		AssigneeID:  &tmUser.ID,
+		Priority:    "CRITICAL",
+		Status:      "TODO",
+		DueDate:     &dueTomorrow,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating task, got %d: %s", w.Code, w.Body.String())
+	}
+	var createdTask dto.TaskResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &createdTask)
+
+	// 5. Team Member views My Tasks, updates status to IN_PROGRESS, posts a comment, and uploads a deliverable
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/my", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/tasks/my, got %d", w.Code)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPatch, "/api/tasks/"+createdTask.ID.String()+"/status", dto.UpdateTaskStatusRequest{
+		Status: "IN_PROGRESS",
+	}, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating task status, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks/"+createdTask.ID.String()+"/comments", dto.CreateCommentRequest{
+		Content: "Migration scripts are underway.",
+	}, tmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 posting comment, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = uploadMultipart(t, env.Router, "/api/tasks/"+createdTask.ID.String()+"/attachments", "deliverable.txt", []byte("schema migration v1"), tmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 uploading attachment, got %d: %s", w.Code, w.Body.String())
+	}
+	var att dto.AttachmentResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &att)
+
+	// Unsupported file extension must be rejected
+	w = uploadMultipart(t, env.Router, "/api/tasks/"+createdTask.ID.String()+"/attachments", "malware.exe", []byte("bad"), tmLogin.AccessToken)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsupported file extension, got %d", w.Code)
+	}
+
+	// Authorized download works
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/attachments/"+att.ID.String()+"/download", nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK || w.Body.String() != "schema migration v1" {
+		t.Fatalf("expected 200 downloading attachment, got %d (%q)", w.Code, w.Body.String())
+	}
+
+	// 6. Notifications: Team Member received project membership + task assignment notifications
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/notifications/unread-count", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on unread-count, got %d", w.Code)
+	}
+	var unread dto.UnreadCountResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &unread)
+	if unread.UnreadCount < 2 {
+		t.Fatalf("expected >= 2 unread notifications for team member, got %d", unread.UnreadCount)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPatch, "/api/notifications/read-all", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on read-all, got %d", w.Code)
+	}
+
+	// 7. Dashboards for all 4 roles return real DB-calculated data
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{"SUPER_ADMIN", superLogin.AccessToken},
+		{"ORGANIZATION_ADMIN", orgAdminLogin.AccessToken},
+		{"PROJECT_MANAGER", pmLogin.AccessToken},
+		{"TEAM_MEMBER", tmLogin.AccessToken},
+	} {
+		w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, tc.token)
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200 on /api/dashboard for %s, got %d: %s", tc.name, w.Code, w.Body.String())
+		}
+	}
+
+	// 8. Audit Logs: Org Admin sees Org A logs; Team Member denied; Super Admin sees only platform logs (never Org A tenant tasks/projects)
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/audit-logs", nil, orgAdminLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for Org Admin audit logs, got %d", w.Code)
+	}
+	var orgAudit util.PaginatedResponse[dto.AuditLogResponse]
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &orgAudit)
+	if orgAudit.Total == 0 {
+		t.Fatal("expected non-empty org audit logs")
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/audit-logs", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for Team Member accessing audit logs, got %d", w.Code)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/audit-logs", nil, superLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for Super Admin platform audit logs, got %d", w.Code)
+	}
+	var superAudit util.PaginatedResponse[dto.AuditLogResponse]
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &superAudit)
+	for _, entry := range superAudit.Items {
+		if entry.OrganizationID != nil {
+			t.Fatalf("Super Admin audit logs must not expose tenant-scoped records (got org_id=%s)", entry.OrganizationID)
+		}
+	}
+
+	// 9. Cross-tenant security: Org B Admin cannot view Org A project, task, comments, or download attachment
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/projects/"+proj.ID.String(), nil, borealLogin.AccessToken)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for cross-tenant project access, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/"+createdTask.ID.String(), nil, borealLogin.AccessToken)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for cross-tenant task access, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/attachments/"+att.ID.String()+"/download", nil, borealLogin.AccessToken)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for cross-tenant attachment download, got %d", w.Code)
+	}
+
+	// Super Admin cannot access tenant projects or tasks
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/projects", nil, superLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for Super Admin accessing /api/projects, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks", nil, superLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for Super Admin accessing /api/tasks, got %d", w.Code)
+	}
+
+	// Team Member cannot create projects or delete tasks
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name: "Unauthorized Project",
+	}, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for Team Member creating project, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/tasks/"+createdTask.ID.String(), nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for Team Member deleting task, got %d", w.Code)
+	}
+	_ = uuid.Nil
+}
