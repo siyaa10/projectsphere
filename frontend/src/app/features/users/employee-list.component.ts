@@ -54,6 +54,7 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
             <option value="INACTIVE">Inactive</option>
           </select>
           <button type="button" class="btn btn-secondary" (click)="loadEmployees()">Search</button>
+          <button type="button" class="btn btn-ghost" (click)="clearFilters()">Clear</button>
         </div>
 
         @if (errorMessage()) {
@@ -337,6 +338,13 @@ export class EmployeeListComponent implements OnInit {
         this.errorMessage.set(this.extractError(err, 'Failed to load employees.'));
       },
     });
+  }
+
+  clearFilters(): void {
+    this.searchTerm = '';
+    this.roleFilter = '';
+    this.statusFilter = '';
+    this.loadEmployees();
   }
 
   openCreateModal(): void {

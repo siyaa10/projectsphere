@@ -201,14 +201,12 @@ func (s *organizationService) CreateOrganization(ctx context.Context, req dto.Cr
 		ExpiresAt:       expiresAt,
 		EmailConfigured: false,
 		EmailSent:       false,
-		Message:         "Email delivery is not configured. Share the local development invitation link with the Organization Admin to set their password.",
+		Message:         "The invitation for the administrator has been successfully generated.",
 	}
 
 	if s.appEnv != "production" {
 		onboarding.DevInvitationToken = plainToken
 		onboarding.DevInvitationPath = "/accept-invitation?token=" + plainToken
-	} else {
-		onboarding.Message = "Organization and initial admin provisioned. Invitation email delivery is not configured in this environment."
 	}
 
 	return &dto.OrganizationRegistrationResponse{

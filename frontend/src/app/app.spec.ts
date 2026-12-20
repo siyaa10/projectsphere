@@ -8,6 +8,8 @@ import { ProjectListComponent } from './features/projects/project-list.component
 import { TaskListComponent } from './features/tasks/task-list.component';
 import { OrganizationListComponent } from './features/organizations/organization-list.component';
 import { AcceptInvitationComponent } from './features/onboarding/accept-invitation.component';
+import { EmployeeListComponent } from './features/users/employee-list.component';
+import { ProjectDetailComponent } from './features/projects/project-detail.component';
 import { AuthService } from './core/services/auth.service';
 import { ProjectService } from './core/services/project.service';
 import { InvitationService } from './core/services/invitation.service';
@@ -163,6 +165,66 @@ describe('ProjectSphere Frontend', () => {
     expect(accReq.request.method).toBe('POST');
     accReq.flush({ success: true, data: {} });
 
+    httpMock.verify();
+  });
+
+  it('should reset search and filters when clearing EmployeeListComponent filters', async () => {
+    await TestBed.configureTestingModule({
+      imports: [EmployeeListComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(EmployeeListComponent);
+    const comp = fixture.componentInstance;
+
+    comp.searchTerm = 'Michael';
+    comp.roleFilter = 'TEAM_MEMBER';
+    comp.statusFilter = 'ACTIVE';
+
+    comp.clearFilters();
+
+    expect(comp.searchTerm).toBe('');
+    expect(comp.roleFilter).toBe('');
+    expect(comp.statusFilter).toBe('');
+
+    const req = httpMock.expectOne((r) => r.url.endsWith('/users'));
+    expect(req.request.params.keys().length).toBe(0);
+    req.flush({ success: true, data: [] });
+    httpMock.verify();
+  });
+
+  it('should require confirmation before removing a project member', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ProjectDetailComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ProjectDetailComponent);
+    const comp = fixture.componentInstance;
+
+    const member = {
+      id: 'm1',
+      project_id: 'p1',
+      user_id: 'u1',
+      full_name: 'Michael Scott',
+      email: 'michael@novatech.test',
+      user_role: 'TEAM_MEMBER',
+      project_role: 'MEMBER' as const,
+      created_at: new Date().toISOString(),
+    };
+
+    comp.removeMember(member);
+    expect(comp.confirmRemoveTarget()?.user_id).toBe('u1');
+    httpMock.expectNone((r) => r.method === 'DELETE');
+
+    comp.confirmRemoveMember();
+    expect(comp.confirmRemoveTarget()).toBeNull();
+    const delReq = httpMock.expectOne((r) => r.method === 'DELETE' && r.url.endsWith('/members/u1'));
+    delReq.flush({ success: true, data: null });
+    const listReq = httpMock.expectOne((r) => r.method === 'GET' && r.url.endsWith('/members'));
+    listReq.flush({ success: true, data: [] });
     httpMock.verify();
   });
 });

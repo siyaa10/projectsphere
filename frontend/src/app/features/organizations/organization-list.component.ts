@@ -274,50 +274,54 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
 
     <!-- Onboarding Provisioned Result Modal -->
     @if (provisionedResult(); as reg) {
-      <div class="modal-backdrop" (click)="provisionedResult.set(null)">
+      <div class="modal-backdrop" (click)="closeProvisionedModal()">
         <div class="modal-dialog" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h3>Organization &amp; Admin Provisioned</h3>
+            <div class="modal-title-row">
+              <span class="success-icon" aria-hidden="true">&#10003;</span>
+              <h3>Organization Admin Invitation Created</h3>
+            </div>
             <button
               type="button"
               class="btn btn-secondary btn-sm"
-              (click)="provisionedResult.set(null)"
+              (click)="closeProvisionedModal()"
             >
               Close
             </button>
           </div>
           <div class="modal-body">
             <div class="alert alert-success">
-              <strong>{{ reg.name }}</strong> (<code>{{ reg.code }}</code>) has been registered and
-              initial admin <strong>{{ reg.onboarding.admin_email }}</strong> has been provisioned.
+              <strong>The invitation for the administrator has been successfully generated.</strong>
+              <div class="invite-subtext">
+                Organization <strong>{{ reg.name }}</strong> (<code>{{ reg.code }}</code>) is now
+                registered.
+              </div>
             </div>
 
             <div class="detail-list">
               <div>
-                <span class="detail-label">Admin Full Name</span>
+                <span class="detail-label">Administrator</span>
                 <strong>{{ reg.onboarding.admin_full_name }}</strong>
               </div>
               <div>
-                <span class="detail-label">Admin Login Email</span>
+                <span class="detail-label">Login Email</span>
                 <span>{{ reg.onboarding.admin_email }}</span>
               </div>
               <div>
                 <span class="detail-label">Account Status</span>
                 <app-status-badge [status]="reg.onboarding.admin_status" />
               </div>
-              <div>
-                <span class="detail-label">Invitation Expires</span>
-                <span>{{ reg.onboarding.expires_at | date: 'medium' }}</span>
-              </div>
             </div>
 
-            <div class="alert alert-info invite-notice">
-              <strong>Email Delivery Status:</strong> {{ reg.onboarding.message }}
+            <div class="expiry-banner">
+              This invitation expires in 24 hours ({{ reg.onboarding.expires_at | date: 'medium' }}).
             </div>
 
             @if (reg.onboarding.dev_invitation_path) {
               <div class="dev-link-box">
-                <label class="form-label">Local Development Invitation Link</label>
+                <label class="form-label">
+                  Share this secure invitation link with the administrator to complete account setup.
+                </label>
                 <div class="link-row">
                   <input
                     type="text"
@@ -327,16 +331,19 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
                   />
                   <button
                     type="button"
-                    class="btn btn-secondary"
+                    class="btn btn-primary"
                     (click)="copyInviteUrl(reg.onboarding.dev_invitation_path)"
                   >
-                    Copy
+                    Copy Invitation Link
                   </button>
                 </div>
+                @if (copiedInvite()) {
+                  <span class="copied-confirm" role="status">Invitation link copied.</span>
+                }
                 <a
                   [href]="reg.onboarding.dev_invitation_path"
                   target="_blank"
-                  class="btn btn-primary btn-sm open-invite-btn"
+                  class="btn btn-secondary btn-sm open-invite-btn"
                 >
                   Open Password Setup Page
                 </a>
@@ -347,7 +354,7 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
             <button
               type="button"
               class="btn btn-primary"
-              (click)="provisionedResult.set(null)"
+              (click)="closeProvisionedModal()"
             >
               Done
             </button>
@@ -441,8 +448,46 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
         font-weight: 500;
       }
 
-      .invite-notice {
-        margin-top: 1rem;
+      .invite-subtext {
+        margin-top: 0.25rem;
+        font-size: 0.84rem;
+      }
+
+      .modal-title-row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .success-icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 9999px;
+        background: var(--success-bg);
+        color: var(--success-text);
+        border: 1px solid var(--success-border);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.85rem;
+      }
+
+      .expiry-banner {
+        font-size: 0.84rem;
+        color: var(--warning-text);
+        background: var(--warning-bg);
+        border: 1px solid var(--warning-border);
+        border-radius: var(--radius-sm);
+        padding: 0.6rem 0.85rem;
+        margin-bottom: 1rem;
+        font-weight: 500;
+      }
+
+      .copied-confirm {
+        font-size: 0.8rem;
+        color: var(--success-text);
+        font-weight: 600;
       }
 
       .dev-link-box {
@@ -488,6 +533,7 @@ export class OrganizationListComponent implements OnInit {
   readonly editingOrg = signal<Organization | null>(null);
   readonly selectedOrg = signal<Organization | null>(null);
   readonly provisionedResult = signal<OrganizationRegistrationResponse | null>(null);
+  readonly copiedInvite = signal(false);
 
   searchTerm = '';
   statusFilter = '';
@@ -611,7 +657,8 @@ export class OrganizationListComponent implements OnInit {
       next: (res) => {
         this.saving.set(false);
         this.formModalOpen.set(false);
-        this.toastService.success('Organization registered and initial admin provisioned.');
+        this.copiedInvite.set(false);
+        this.toastService.success('Organization registered and administrator invitation created.');
         this.provisionedResult.set(res.data);
         this.loadOrganizations();
       },
@@ -646,11 +693,17 @@ export class OrganizationListComponent implements OnInit {
     return path;
   }
 
+  closeProvisionedModal(): void {
+    this.provisionedResult.set(null);
+    this.copiedInvite.set(false);
+  }
+
   copyInviteUrl(path: string): void {
     const fullUrl = this.buildFullInviteUrl(path);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       void navigator.clipboard.writeText(fullUrl);
-      this.toastService.success('Invitation link copied to clipboard.');
+      this.copiedInvite.set(true);
+      this.toastService.success('Invitation link copied.');
     }
   }
 

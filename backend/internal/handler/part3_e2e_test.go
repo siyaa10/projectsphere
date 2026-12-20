@@ -289,3 +289,150 @@ func TestEndToEndProjectTaskCollaborationDashboardsAndSecurity(t *testing.T) {
 	}
 	_ = uuid.Nil
 }
+
+func TestRemovedProjectMemberAccessRevoked(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	ctx := context.Background()
+
+	_ = env.AuthService.BootstrapSuperAdmin(ctx, "super@projectsphere.local", "SuperPass!123", "Super Admin")
+	org, err := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:          "NovaTech",
+		ContactEmail:  "hello@novatech.test",
+		AdminFullName: "Nova Admin",
+		AdminEmail:    "admin@novatech.test",
+	})
+	if err != nil {
+		t.Fatalf("failed creating org: %v", err)
+	}
+
+	hash, _ := util.HashPassword("Pass!12345")
+	pmUser, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &org.ID,
+		FullName:       "James Wilson",
+		Email:          "james@novatech.test",
+		PasswordHash:   hash,
+		Role:           user.RolePROJECT_MANAGER,
+		Status:         user.StatusACTIVE,
+	})
+	tmUser, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &org.ID,
+		FullName:       "Michael Scott",
+		Email:          "michael@novatech.test",
+		PasswordHash:   hash,
+		Role:           user.RoleTEAM_MEMBER,
+		Status:         user.StatusACTIVE,
+	})
+
+	pmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "james@novatech.test", Password: "Pass!12345"})
+	tmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: "michael@novatech.test", Password: "Pass!12345"})
+
+	// James creates project, adds Michael, assigns task, Michael uploads deliverable
+	w := doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:      "NovaTech Website Redesign",
+		Priority:  "HIGH",
+		Status:    "ACTIVE",
+		ManagerID: &pmUser.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating project, got %d", w.Code)
+	}
+	var proj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &proj)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects/"+proj.ID.String()+"/members", dto.AddProjectMemberRequest{
+		UserID:      tmUser.ID,
+		ProjectRole: "MEMBER",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 adding member, got %d", w.Code)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks", dto.CreateTaskRequest{
+		ProjectID:  proj.ID,
+		Title:      "Design Homepage",
+		AssigneeID: &tmUser.ID,
+		Priority:   "HIGH",
+		Status:     "TODO",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating task, got %d", w.Code)
+	}
+	var taskObj dto.TaskResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &taskObj)
+
+	w = uploadMultipart(t, env.Router, "/api/tasks/"+taskObj.ID.String()+"/attachments", "mockup.txt", []byte("homepage v1"), tmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 uploading attachment, got %d", w.Code)
+	}
+	var att dto.AttachmentResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &att)
+
+	// Confirm Michael can see the task before removal
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/my", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on My Tasks, got %d", w.Code)
+	}
+	var myTasks util.PaginatedResponse[dto.TaskResponse]
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &myTasks)
+	if myTasks.Total != 1 {
+		t.Fatalf("expected 1 task in My Tasks before removal, got %d", myTasks.Total)
+	}
+
+	// James removes Michael from the project
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+proj.ID.String()+"/members/"+tmUser.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 removing member, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Michael must no longer see the task in My Tasks or Dashboard
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/my", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on My Tasks, got %d", w.Code)
+	}
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &myTasks)
+	if myTasks.Total != 0 {
+		t.Fatalf("expected 0 tasks in My Tasks after removal, got %d", myTasks.Total)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on dashboard, got %d", w.Code)
+	}
+	var dash dto.DashboardResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &dash)
+	if dash.TeamMember == nil || dash.TeamMember.MyTasksTotal != 0 {
+		t.Fatalf("expected 0 tasks on Team Member dashboard after removal, got %+v", dash.TeamMember)
+	}
+
+	// Direct API calls to task, status update, comments, and attachment download must all be 403 Forbidden
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/"+taskObj.ID.String(), nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on GET task after removal, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodPatch, "/api/tasks/"+taskObj.ID.String()+"/status", dto.UpdateTaskStatusRequest{Status: "COMPLETED"}, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on PATCH task status after removal, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks/"+taskObj.ID.String()+"/comments", dto.CreateCommentRequest{Content: "Sneaky comment"}, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on POST comment after removal, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/"+taskObj.ID.String()+"/comments", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on GET comments after removal, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/attachments/"+att.ID.String()+"/download", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on attachment download after removal, got %d", w.Code)
+	}
+
+	// James (PM) retains full access to the historical task and attachment
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/tasks/"+taskObj.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for PM accessing task after member removal, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/attachments/"+att.ID.String()+"/download", nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for PM downloading attachment after member removal, got %d", w.Code)
+	}
+}

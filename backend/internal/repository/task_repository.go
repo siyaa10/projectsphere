@@ -139,17 +139,22 @@ func (r *entTaskRepository) ListScoped(ctx context.Context, filter dto.TaskFilte
 		WithAttachments()
 
 	if restrictToAssignee != nil {
-		query = query.Where(task.AssigneeIDEQ(*restrictToAssignee))
+		query = query.Where(
+			task.AssigneeIDEQ(*restrictToAssignee),
+			task.HasProjectWith(
+				project.Or(
+					project.ManagerIDEQ(*restrictToAssignee),
+					project.HasMembersWith(projectmember.UserIDEQ(*restrictToAssignee)),
+				),
+			),
+		)
 	}
 	if restrictToManagerProjects != nil {
 		query = query.Where(
-			task.Or(
-				task.AssigneeIDEQ(*restrictToManagerProjects),
-				task.HasProjectWith(
-					project.Or(
-						project.ManagerIDEQ(*restrictToManagerProjects),
-						project.HasMembersWith(projectmember.UserIDEQ(*restrictToManagerProjects)),
-					),
+			task.HasProjectWith(
+				project.Or(
+					project.ManagerIDEQ(*restrictToManagerProjects),
+					project.HasMembersWith(projectmember.UserIDEQ(*restrictToManagerProjects)),
 				),
 			),
 		)

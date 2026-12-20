@@ -9,6 +9,7 @@ import (
 
 	"github.com/aurex/projectsphere/backend/ent/userinvitation"
 	"github.com/aurex/projectsphere/backend/internal/dto"
+	"github.com/aurex/projectsphere/backend/internal/service"
 	"github.com/aurex/projectsphere/backend/internal/testutil"
 	"github.com/aurex/projectsphere/backend/internal/util"
 )
@@ -235,5 +236,24 @@ func TestExpiredInvitationRejected(t *testing.T) {
 	}, "")
 	if w.Code != http.StatusGone {
 		t.Fatalf("expected 410 Gone for expired invitation accept, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestProductionOnboardingHidesDevToken(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	ctx := context.Background()
+
+	prodOrgSvc := service.NewOrganizationService(env.Client, env.OrgRepo, env.UserRepo, env.AuditService, "production", env.Logger)
+	reg, err := prodOrgSvc.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:          "Prod Security Org",
+		ContactEmail:  "sec@prod.test",
+		AdminFullName: "Prod Admin",
+		AdminEmail:    "admin@prod.test",
+	})
+	if err != nil {
+		t.Fatalf("failed creating prod org: %v", err)
+	}
+	if reg.Onboarding.DevInvitationToken != "" || reg.Onboarding.DevInvitationPath != "" {
+		t.Fatal("production response must never expose dev_invitation_token or dev_invitation_path")
 	}
 }

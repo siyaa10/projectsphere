@@ -295,6 +295,12 @@ func (s *dashboardService) buildTeamMemberDashboard(ctx context.Context, orgID, 
 		Where(
 			task.OrganizationIDEQ(orgID),
 			task.AssigneeIDEQ(userID),
+			task.HasProjectWith(
+				project.Or(
+					project.ManagerIDEQ(userID),
+					project.HasMembersWith(projectmember.UserIDEQ(userID)),
+				),
+			),
 		).
 		WithProject().
 		WithAssignee().

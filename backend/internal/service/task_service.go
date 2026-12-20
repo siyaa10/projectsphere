@@ -257,7 +257,11 @@ func (s *taskService) UpdateTaskStatus(ctx context.Context, id uuid.UUID, status
 	}
 
 	isAssignee := existing.AssigneeID != nil && *existing.AssigneeID == tc.UserID
-	if !isAssignee {
+	if isAssignee {
+		if err := s.ensureCanAccessTask(ctx, existing, tc); err != nil {
+			return nil, err
+		}
+	} else {
 		if err := s.ensureCanManageProjectTasks(existing.Edges.Project, tc); err != nil {
 			return nil, err
 		}
@@ -420,7 +424,11 @@ func (s *taskService) DeleteComment(ctx context.Context, taskID, commentID uuid.
 	}
 
 	isAuthor := c.AuthorID == tc.UserID
-	if !isAuthor {
+	if isAuthor {
+		if err := s.ensureCanAccessTask(ctx, t, tc); err != nil {
+			return err
+		}
+	} else {
 		if err := s.ensureCanManageProjectTasks(t.Edges.Project, tc); err != nil {
 			return util.NewForbiddenError("COMMENT_DELETE_DENIED", "You do not have permission to delete this comment")
 		}
@@ -561,9 +569,6 @@ func (s *taskService) ensureCanManageProjectTasks(p *ent.Project, tc util.Tenant
 
 func (s *taskService) ensureCanAccessTask(ctx context.Context, t *ent.Task, tc util.TenantContext) error {
 	if tc.Role == util.RoleOrganizationAdmin {
-		return nil
-	}
-	if t.AssigneeID != nil && *t.AssigneeID == tc.UserID {
 		return nil
 	}
 	if t.Edges.Project != nil && t.Edges.Project.ManagerID != nil && *t.Edges.Project.ManagerID == tc.UserID {

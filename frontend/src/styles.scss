@@ -149,6 +149,16 @@ code {
   }
 }
 
+.btn-ghost {
+  background-color: transparent;
+  color: var(--text-secondary);
+  border-color: transparent;
+  &:hover:not(:disabled) {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+}
+
 .btn-sm {
   padding: 0.36rem 0.72rem;
   font-size: 0.8rem;

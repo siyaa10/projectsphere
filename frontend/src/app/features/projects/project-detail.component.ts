@@ -10,11 +10,12 @@ import { Project, ProjectMember } from '../../core/models/project.model';
 import { Employee } from '../../core/models/user.model';
 import { ApiErrorResponse } from '../../core/models/api-response.model';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, ReactiveFormsModule, DatePipe, StatusBadgeComponent],
+  imports: [CommonModule, RouterLink, ReactiveFormsModule, DatePipe, StatusBadgeComponent, ConfirmDialogComponent],
   template: `
     <div class="page-header">
       <div>
@@ -88,7 +89,14 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
                     <div class="member-actions">
                       <app-status-badge [status]="m.project_role" variant="role" />
                       @if (canManage()) {
-                        <button type="button" class="btn btn-danger btn-sm" (click)="removeMember(m)">Remove</button>
+                        <button
+                          type="button"
+                          class="btn btn-danger btn-sm"
+                          [disabled]="removingMemberId() === m.user_id"
+                          (click)="removeMember(m)"
+                        >
+                          {{ removingMemberId() === m.user_id ? 'Removing...' : 'Remove' }}
+                        </button>
                       }
                     </div>
                   </div>
@@ -99,6 +107,15 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
         </div>
       </div>
     }
+
+    <app-confirm-dialog
+      [open]="!!confirmRemoveTarget()"
+      title="Remove Project Member?"
+      [message]="'Are you sure you want to remove ' + (confirmRemoveTarget()?.full_name || 'this member') + ' from this project? They will lose access to project resources and assigned tasks.'"
+      confirmLabel="Remove Member"
+      (confirmed)="confirmRemoveMember()"
+      (cancelled)="confirmRemoveTarget.set(null)"
+    />
   `,
   styles: [
     `
@@ -131,6 +148,8 @@ export class ProjectDetailComponent implements OnInit {
   readonly candidates = signal<Employee[]>([]);
   readonly loading = signal(false);
   readonly addingMember = signal(false);
+  readonly removingMemberId = signal<string | null>(null);
+  readonly confirmRemoveTarget = signal<ProjectMember | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
   private projectId = '';
@@ -198,12 +217,24 @@ export class ProjectDetailComponent implements OnInit {
   }
 
   removeMember(m: ProjectMember): void {
+    this.confirmRemoveTarget.set(m);
+  }
+
+  confirmRemoveMember(): void {
+    const m = this.confirmRemoveTarget();
+    if (!m || this.removingMemberId()) return;
+
+    this.confirmRemoveTarget.set(null);
+    this.removingMemberId.set(m.user_id);
+
     this.projectService.removeMember(this.projectId, m.user_id).subscribe({
       next: () => {
-        this.toastService.success('Member removed.');
+        this.removingMemberId.set(null);
+        this.toastService.success(`${m.full_name} was removed from the project.`);
         this.loadMembers();
       },
       error: (err: HttpErrorResponse) => {
+        this.removingMemberId.set(null);
         const body = err.error as ApiErrorResponse | undefined;
         this.toastService.error(body?.error?.message ?? 'Failed to remove member.');
       },
