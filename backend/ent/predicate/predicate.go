@@ -32,3 +32,6 @@ type TaskComment func(*sql.Selector)
 
 // User is the predicate function for user builders.
 type User func(*sql.Selector)
+
+// UserInvitation is the predicate function for userinvitation builders.
+type UserInvitation func(*sql.Selector)

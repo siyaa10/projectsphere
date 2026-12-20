@@ -323,23 +323,25 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
       }
 
       .kpi-card {
-        padding: 1.25rem;
+        padding: 1.25rem 1.35rem;
         display: flex;
         flex-direction: column;
         gap: 0.35rem;
+        border-top: 3px solid var(--brand-primary);
       }
 
       .kpi-label {
-        font-size: 0.78rem;
+        font-size: 0.74rem;
         font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
         color: var(--text-muted);
       }
 
       .kpi-value {
-        font-size: 1.75rem;
+        font-size: 1.85rem;
         font-weight: 700;
+        font-variant-numeric: tabular-nums;
         color: var(--text-primary);
         &.success {
           color: var(--success-text);

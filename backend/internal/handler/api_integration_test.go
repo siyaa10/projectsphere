@@ -155,17 +155,19 @@ func TestOrganizationLifecycleDuplicatesAndRBAC(t *testing.T) {
 
 	// Register an organization as Super Admin
 	w := doJSONRequest(t, env.Router, http.MethodPost, "/api/organizations", dto.CreateOrganizationRequest{
-		Name:         "Acme Corp",
-		ContactEmail: "contact@acme.test",
-		ContactPhone: "+1-555-0100",
-		Address:      "100 Main St",
+		Name:          "Acme Corp",
+		ContactEmail:  "contact@acme.test",
+		ContactPhone:  "+1-555-0100",
+		Address:       "100 Main St",
+		AdminFullName: "Acme Initial Admin",
+		AdminEmail:    "initadmin@acme.test",
 	}, superLogin.AccessToken)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201 creating organization, got %d: %s", w.Code, w.Body.String())
 	}
 
 	resp := parseAPIResp(t, w)
-	var org dto.OrganizationResponse
+	var org dto.OrganizationRegistrationResponse
 	if err := json.Unmarshal(resp.Data, &org); err != nil {
 		t.Fatalf("failed to parse organization response: %v", err)
 	}
@@ -178,8 +180,10 @@ func TestOrganizationLifecycleDuplicatesAndRBAC(t *testing.T) {
 
 	// Duplicate organization name -> 409 Conflict
 	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/organizations", dto.CreateOrganizationRequest{
-		Name:         "Acme Corp",
-		ContactEmail: "other@acme.test",
+		Name:          "Acme Corp",
+		ContactEmail:  "other@acme.test",
+		AdminFullName: "Other Admin",
+		AdminEmail:    "otheradmin@acme.test",
 	}, superLogin.AccessToken)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("expected 409 for duplicate org name, got %d", w.Code)
@@ -187,8 +191,10 @@ func TestOrganizationLifecycleDuplicatesAndRBAC(t *testing.T) {
 
 	// Duplicate contact email -> 409 Conflict
 	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/organizations", dto.CreateOrganizationRequest{
-		Name:         "Acme Two",
-		ContactEmail: "contact@acme.test",
+		Name:          "Acme Two",
+		ContactEmail:  "contact@acme.test",
+		AdminFullName: "Two Admin",
+		AdminEmail:    "twoadmin@acme.test",
 	}, superLogin.AccessToken)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("expected 409 for duplicate org email, got %d", w.Code)
@@ -235,8 +241,10 @@ func TestOrganizationLifecycleDuplicatesAndRBAC(t *testing.T) {
 		t.Fatalf("expected 403 for tenant user accessing /api/organizations, got %d", w.Code)
 	}
 	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/organizations", dto.CreateOrganizationRequest{
-		Name:         "Unauthorized Org",
-		ContactEmail: "unauth@org.test",
+		Name:          "Unauthorized Org",
+		ContactEmail:  "unauth@org.test",
+		AdminFullName: "Unauth Admin",
+		AdminEmail:    "unauthadmin@org.test",
 	}, tenantLogin.AccessToken)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for tenant user creating organization, got %d", w.Code)
@@ -296,15 +304,19 @@ func TestCrossTenantIsolationAndSuperAdminRestriction(t *testing.T) {
 
 	// Create Tenant A and Tenant B
 	orgA, err := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Tenant Alpha",
-		ContactEmail: "alpha@test.local",
+		Name:          "Tenant Alpha",
+		ContactEmail:  "alpha@test.local",
+		AdminFullName: "Alpha Init Admin",
+		AdminEmail:    "init@alpha.test",
 	})
 	if err != nil {
 		t.Fatalf("failed creating orgA: %v", err)
 	}
 	orgB, err := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Tenant Beta",
-		ContactEmail: "beta@test.local",
+		Name:          "Tenant Beta",
+		ContactEmail:  "beta@test.local",
+		AdminFullName: "Beta Init Admin",
+		AdminEmail:    "init@beta.test",
 	})
 	if err != nil {
 		t.Fatalf("failed creating orgB: %v", err)
@@ -376,13 +388,18 @@ func TestCrossTenantIsolationAndSuperAdminRestriction(t *testing.T) {
 		t.Fatalf("expected Tenant A to fetch own user, got err=%v", err)
 	}
 
-	// ListByOrganization returns only Tenant A users
+	// ListByOrganization returns only Tenant A users (initial org admin + userA)
 	orgAUsers, err := env.UserRepo.ListByOrganization(tenantACtx)
 	if err != nil {
 		t.Fatalf("ListByOrganization failed: %v", err)
 	}
-	if len(orgAUsers) != 1 || orgAUsers[0].ID != userA.ID {
-		t.Fatalf("expected only userA in Tenant A list, got %d users", len(orgAUsers))
+	if len(orgAUsers) != 2 {
+		t.Fatalf("expected 2 users in Tenant A list, got %d users", len(orgAUsers))
+	}
+	for _, u := range orgAUsers {
+		if u.OrganizationID == nil || *u.OrganizationID != orgA.ID || u.ID == userB.ID {
+			t.Fatalf("unexpected cross-tenant user in Tenant A list: %+v", u)
+		}
 	}
 
 	// 4. Super Admin context blocked on repository-level tenant-scoped queries

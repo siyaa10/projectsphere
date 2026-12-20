@@ -24,14 +24,18 @@ func TestOrganizationSearchFilterUpdateAndOrgAdminSelfProfile(t *testing.T) {
 	})
 
 	org1, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Nova Dynamics",
-		ContactEmail: "info@novadynamics.test",
-		ContactPhone: "111-222-3333",
-		Address:      "10 Tech Way",
+		Name:          "Nova Dynamics",
+		ContactEmail:  "info@novadynamics.test",
+		ContactPhone:  "111-222-3333",
+		Address:       "10 Tech Way",
+		AdminFullName: "Nova Init Admin",
+		AdminEmail:    "init@novadynamics.test",
 	})
 	org2, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Zenith Labs",
-		ContactEmail: "hello@zenith.test",
+		Name:          "Zenith Labs",
+		ContactEmail:  "hello@zenith.test",
+		AdminFullName: "Zenith Init Admin",
+		AdminEmail:    "init@zenith.test",
 	})
 	_, _ = env.OrgService.UpdateOrganizationStatus(ctx, org2.ID, "INACTIVE")
 
@@ -129,12 +133,16 @@ func TestUserManagementRBACPrivilegeEscalationAndCrossTenant(t *testing.T) {
 	})
 
 	orgA, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Org Alpha",
-		ContactEmail: "alpha@org.test",
+		Name:          "Org Alpha",
+		ContactEmail:  "alpha@org.test",
+		AdminFullName: "Alpha Init Admin",
+		AdminEmail:    "init@alpha.org.test",
 	})
 	orgB, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Org Beta",
-		ContactEmail: "beta@org.test",
+		Name:          "Org Beta",
+		ContactEmail:  "beta@org.test",
+		AdminFullName: "Beta Init Admin",
+		AdminEmail:    "init@beta.org.test",
 	})
 
 	hash, _ := util.HashPassword("Pass!12345")

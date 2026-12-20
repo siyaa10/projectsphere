@@ -17,6 +17,7 @@ type RouterDeps struct {
 	UserRepo            repository.UserRepository
 	HealthHandler       *handler.HealthHandler
 	AuthHandler         *handler.AuthHandler
+	InvitationHandler   *handler.InvitationHandler
 	OrganizationHandler *handler.OrganizationHandler
 	UserHandler         *handler.UserHandler
 	ProjectHandler      *handler.ProjectHandler
@@ -57,6 +58,12 @@ func SetupRouter(deps RouterDeps) *gin.Engine {
 			auth.POST("/login", deps.AuthHandler.Login)
 			auth.POST("/logout", authMW, deps.AuthHandler.Logout)
 			auth.GET("/me", authMW, deps.AuthHandler.Me)
+		}
+
+		invitations := api.Group("/invitations")
+		{
+			invitations.GET("/validate", deps.InvitationHandler.Validate)
+			invitations.POST("/accept", deps.InvitationHandler.Accept)
 		}
 
 		// Role-specific dashboard

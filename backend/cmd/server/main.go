@@ -55,6 +55,7 @@ func main() {
 	// Repositories
 	orgRepo := repository.NewOrganizationRepository(client)
 	userRepo := repository.NewUserRepository(client)
+	invRepo := repository.NewInvitationRepository(client)
 	projectRepo := repository.NewProjectRepository(client)
 	taskRepo := repository.NewTaskRepository(client)
 	notifRepo := repository.NewNotificationRepository(client)
@@ -66,8 +67,9 @@ func main() {
 	notifService := service.NewNotificationService(notifRepo, logger)
 	auditService := service.NewAuditService(auditRepo, logger)
 	authService := service.NewAuthService(userRepo, jwtManager, logger)
-	orgService := service.NewOrganizationService(orgRepo, auditService, logger)
-	userService := service.NewUserService(userRepo, auditService, logger)
+	invService := service.NewInvitationService(client, invRepo, auditService, logger)
+	orgService := service.NewOrganizationService(client, orgRepo, userRepo, auditService, cfg.AppEnv, logger)
+	userService := service.NewUserService(userRepo, invRepo, auditService, logger)
 	projectService := service.NewProjectService(projectRepo, userRepo, notifService, auditService, logger)
 	taskService := service.NewTaskService(taskRepo, projectRepo, userRepo, storage, notifService, auditService, logger)
 	dashboardService := service.NewDashboardService(client)
@@ -75,6 +77,7 @@ func main() {
 	// Handlers
 	healthHandler := handler.NewHealthHandler(db, cfg.AppName)
 	authHandler := handler.NewAuthHandler(authService, logger)
+	invHandler := handler.NewInvitationHandler(invService)
 	orgHandler := handler.NewOrganizationHandler(orgService)
 	userHandler := handler.NewUserHandler(userService)
 	projectHandler := handler.NewProjectHandler(projectService)
@@ -89,6 +92,7 @@ func main() {
 		UserRepo:            userRepo,
 		HealthHandler:       healthHandler,
 		AuthHandler:         authHandler,
+		InvitationHandler:   invHandler,
 		OrganizationHandler: orgHandler,
 		UserHandler:         userHandler,
 		ProjectHandler:      projectHandler,

@@ -11,11 +11,20 @@ import { TaskItem, TaskStatus } from '../../core/models/task.model';
 import { Project, ProjectMember, ProjectPriority } from '../../core/models/project.model';
 import { ApiErrorResponse } from '../../core/models/api-response.model';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
 @Component({
   selector: 'app-task-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, DatePipe, StatusBadgeComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ReactiveFormsModule,
+    RouterLink,
+    DatePipe,
+    StatusBadgeComponent,
+    ConfirmDialogComponent,
+  ],
   template: `
     <div class="page-header">
       <div>
@@ -217,6 +226,15 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
         </div>
       </div>
     }
+
+    <app-confirm-dialog
+      [open]="!!confirmDeleteTarget()"
+      title="Delete Task"
+      [message]="'Are you sure you want to delete task ' + (confirmDeleteTarget()?.title || '') + '?'"
+      confirmLabel="Delete Task"
+      (confirmed)="confirmDelete()"
+      (cancelled)="confirmDeleteTarget.set(null)"
+    />
   `,
   styles: [
     `
@@ -256,6 +274,7 @@ export class TaskListComponent implements OnInit {
   readonly modalError = signal<string | null>(null);
   readonly modalOpen = signal(false);
   readonly editingTask = signal<TaskItem | null>(null);
+  readonly confirmDeleteTarget = signal<TaskItem | null>(null);
 
   readonly page = signal(1);
   readonly total = signal(0);
@@ -435,7 +454,13 @@ export class TaskListComponent implements OnInit {
   }
 
   deleteTask(t: TaskItem): void {
-    if (!confirm(`Delete task "${t.title}"?`)) return;
+    this.confirmDeleteTarget.set(t);
+  }
+
+  confirmDelete(): void {
+    const t = this.confirmDeleteTarget();
+    if (!t) return;
+    this.confirmDeleteTarget.set(null);
     this.taskService.deleteTask(t.id).subscribe({
       next: () => {
         this.toastService.success('Task deleted.');

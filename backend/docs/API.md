@@ -7,16 +7,18 @@ All responses use a consistent JSON envelope (`success`, `message`, `data` or `e
 ## Health
 - `GET /api/health` (Public)
 
-## Authentication
+## Authentication & Onboarding
 - `POST /api/auth/login` (Public)
 - `POST /api/auth/logout` (Authenticated)
 - `GET /api/auth/me` (Authenticated)
+- `GET /api/invitations/validate?token=...` (Public): Validates an onboarding invitation token and returns organization/admin metadata.
+- `POST /api/invitations/accept` (Public): Consumes a one-time invitation token, sets a strong password, and activates the Organization Admin account.
 
 ## Dashboard
 - `GET /api/dashboard` (Authenticated): Returns role-specific database-calculated statistics (`super_admin`, `org_admin`, `project_manager`, or `team_member`).
 
 ## Organizations
-- `POST /api/organizations` (`SUPER_ADMIN`)
+- `POST /api/organizations` (`SUPER_ADMIN`): Transactionally creates the organization, provisions its initial `ORGANIZATION_ADMIN` account, and creates a 24-hour hashed invitation.
 - `GET /api/organizations?search=&status=` (`SUPER_ADMIN`)
 - `GET /api/organizations/:id` (`SUPER_ADMIN`)
 - `PUT /api/organizations/:id` (`SUPER_ADMIN`)

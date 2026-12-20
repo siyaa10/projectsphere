@@ -11,6 +11,13 @@ export const routes: Routes = [
       import('./features/auth/login.component').then((m) => m.LoginComponent),
   },
   {
+    path: 'accept-invitation',
+    loadComponent: () =>
+      import('./features/onboarding/accept-invitation.component').then(
+        (m) => m.AcceptInvitationComponent,
+      ),
+  },
+  {
     path: '',
     component: AppShellComponent,
     canActivate: [authGuard],

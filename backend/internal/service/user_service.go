@@ -24,14 +24,16 @@ type UserService interface {
 
 type userService struct {
 	userRepo repository.UserRepository
+	invRepo  repository.InvitationRepository
 	auditSvc AuditService
 	logger   *slog.Logger
 }
 
 // NewUserService creates a new UserService.
-func NewUserService(userRepo repository.UserRepository, auditSvc AuditService, logger *slog.Logger) UserService {
+func NewUserService(userRepo repository.UserRepository, invRepo repository.InvitationRepository, auditSvc AuditService, logger *slog.Logger) UserService {
 	return &userService{
 		userRepo: userRepo,
+		invRepo:  invRepo,
 		auditSvc: auditSvc,
 		logger:   logger,
 	}
@@ -210,6 +212,16 @@ func (s *userService) UpdateEmployeeStatus(ctx context.Context, id uuid.UUID, st
 
 	if tc.UserID == id && targetStatus == user.StatusINACTIVE {
 		return nil, util.NewBadRequestError("CANNOT_DEACTIVATE_SELF", "You cannot deactivate your own account")
+	}
+
+	if targetStatus == user.StatusACTIVE && s.invRepo != nil {
+		pending, err := s.invRepo.HasPendingForUser(ctx, id)
+		if err != nil {
+			return nil, util.NewInternalError(err)
+		}
+		if pending {
+			return nil, util.NewBadRequestError("INVITATION_PENDING", "Cannot activate account before the user accepts their onboarding invitation")
+		}
 	}
 
 	updated, err := s.userRepo.UpdateStatusScoped(ctx, id, targetStatus)

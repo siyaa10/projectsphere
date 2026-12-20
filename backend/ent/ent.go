@@ -21,6 +21,7 @@ import (
 	"github.com/aurex/projectsphere/backend/ent/task"
 	"github.com/aurex/projectsphere/backend/ent/taskcomment"
 	"github.com/aurex/projectsphere/backend/ent/user"
+	"github.com/aurex/projectsphere/backend/ent/userinvitation"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -81,15 +82,16 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			attachment.Table:    attachment.ValidColumn,
-			auditlog.Table:      auditlog.ValidColumn,
-			notification.Table:  notification.ValidColumn,
-			organization.Table:  organization.ValidColumn,
-			project.Table:       project.ValidColumn,
-			projectmember.Table: projectmember.ValidColumn,
-			task.Table:          task.ValidColumn,
-			taskcomment.Table:   taskcomment.ValidColumn,
-			user.Table:          user.ValidColumn,
+			attachment.Table:     attachment.ValidColumn,
+			auditlog.Table:       auditlog.ValidColumn,
+			notification.Table:   notification.ValidColumn,
+			organization.Table:   organization.ValidColumn,
+			project.Table:        project.ValidColumn,
+			projectmember.Table:  projectmember.ValidColumn,
+			task.Table:           task.ValidColumn,
+			taskcomment.Table:    taskcomment.ValidColumn,
+			user.Table:           user.ValidColumn,
+			userinvitation.Table: userinvitation.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

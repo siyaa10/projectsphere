@@ -57,6 +57,7 @@ func (Organization) Edges() []ent.Edge {
 		edge.To("attachments", Attachment.Type),
 		edge.To("notifications", Notification.Type),
 		edge.To("audit_logs", AuditLog.Type),
+		edge.To("invitations", UserInvitation.Type),
 	}
 }
 

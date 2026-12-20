@@ -18,18 +18,22 @@ interface NavItem {
   imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, StatusBadgeComponent],
   template: `
     <div class="shell">
+      @if (mobileMenuOpen()) {
+        <div class="mobile-overlay" (click)="mobileMenuOpen.set(false)"></div>
+      }
+
       <aside class="sidebar" [class.open]="mobileMenuOpen()">
         <div class="sidebar-brand">
           <div class="brand-logo">PS</div>
-          <div>
+          <div class="brand-text">
             <div class="brand-name">ProjectSphere</div>
             <div class="brand-sub">
-              {{ user()?.organization_name || 'Platform Admin' }}
+              {{ user()?.organization_name || 'Platform Administration' }}
             </div>
           </div>
         </div>
 
-        <nav class="sidebar-nav">
+        <nav class="sidebar-nav" aria-label="Main navigation">
           @for (item of visibleNavItems(); track item.route) {
             <a
               [routerLink]="item.route"
@@ -47,11 +51,14 @@ interface NavItem {
 
         <div class="sidebar-footer">
           @if (user(); as u) {
-            <div class="user-info">
-              <div class="user-name">{{ u.full_name }}</div>
-              <div class="user-email">{{ u.email }}</div>
-              <div class="user-role">
-                <app-status-badge [status]="u.role" variant="role" />
+            <div class="user-card">
+              <div class="user-avatar">{{ initials(u.full_name) }}</div>
+              <div class="user-meta">
+                <div class="user-name">{{ u.full_name }}</div>
+                <div class="user-email">{{ u.email }}</div>
+                <div class="user-role">
+                  <app-status-badge [status]="u.role" variant="role" />
+                </div>
               </div>
             </div>
           }
@@ -72,10 +79,13 @@ interface NavItem {
           </button>
           <div class="topbar-right">
             @if (user()?.organization_code) {
-              <span class="org-pill">Org: {{ user()?.organization_code }}</span>
+              <span class="org-pill">{{ user()?.organization_code }}</span>
             }
-            <a routerLink="/notifications" class="btn btn-secondary btn-sm">
-              Notifications ({{ notifService.unreadCount() }})
+            <a routerLink="/notifications" class="btn btn-secondary btn-sm notif-btn">
+              <span>Notifications</span>
+              @if (notifService.unreadCount() > 0) {
+                <span class="topbar-badge">{{ notifService.unreadCount() }}</span>
+              }
             </a>
           </div>
         </header>
@@ -88,37 +98,251 @@ interface NavItem {
   `,
   styles: [
     `
-      .shell { min-height: 100vh; display: flex; }
-      .sidebar { width: 260px; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; flex-shrink: 0; }
-      .sidebar-brand { padding: 1.35rem 1.25rem; display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-      .brand-logo { width: 36px; height: 36px; border-radius: 8px; background: var(--brand-primary); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-      .brand-name { font-weight: 700; font-size: 1rem; color: #fff; }
-      .brand-sub { font-size: 0.75rem; color: #94a3b8; }
-      .sidebar-nav { flex: 1; padding: 1rem 0.75rem; display: flex; flex-direction: column; gap: 0.25rem; }
-      .nav-link {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 0.65rem 0.9rem; border-radius: var(--radius-sm);
-        color: #cbd5e1; text-decoration: none; font-weight: 500; font-size: 0.9rem;
-        transition: background 0.15s ease, color 0.15s ease;
-        &:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
-        &.active { background: var(--brand-primary); color: #fff; }
+      .shell {
+        min-height: 100vh;
+        display: flex;
       }
-      .nav-badge { background: #ef4444; color: #fff; font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 9999px; }
-      .sidebar-footer { padding: 1rem 1.25rem; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-      .user-info { margin-bottom: 0.85rem; }
-      .user-name { font-weight: 600; color: #fff; font-size: 0.875rem; }
-      .user-email { font-size: 0.76rem; color: #94a3b8; margin-bottom: 0.45rem; word-break: break-all; }
-      .logout-btn { width: 100%; }
-      .main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-      .topbar { height: 56px; background: var(--bg-surface); border-bottom: 1px solid var(--border-color); padding: 0 1.5rem; display: flex; align-items: center; justify-content: space-between; }
-      .topbar-right { display: flex; align-items: center; gap: 0.75rem; margin-left: auto; }
-      .menu-toggle { display: none; }
-      .org-pill { font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); background: var(--bg-subtle); padding: 0.3rem 0.65rem; border-radius: 9999px; }
-      .content { flex: 1; padding: 1.75rem; max-width: 1280px; width: 100%; margin: 0 auto; }
+
+      .mobile-overlay {
+        display: none;
+      }
+
+      .sidebar {
+        width: 264px;
+        background: var(--sidebar-bg);
+        color: #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        flex-shrink: 0;
+        border-right: 1px solid var(--sidebar-border);
+      }
+
+      .sidebar-brand {
+        padding: 1.3rem 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        border-bottom: 1px solid var(--sidebar-border);
+      }
+
+      .brand-logo {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        background: var(--brand-primary);
+        color: #fff;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .brand-text {
+        min-width: 0;
+      }
+
+      .brand-name {
+        font-weight: 700;
+        font-size: 1rem;
+        color: #fff;
+      }
+
+      .brand-sub {
+        font-size: 0.74rem;
+        color: #94a3b8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sidebar-nav {
+        flex: 1;
+        padding: 1rem 0.75rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+
+      .nav-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.65rem 0.9rem;
+        border-radius: var(--radius-sm);
+        color: #cbd5e1;
+        text-decoration: none;
+        font-weight: 500;
+        font-size: 0.89rem;
+        transition: background 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.06);
+          color: #fff;
+          text-decoration: none;
+        }
+
+        &.active {
+          background: var(--brand-primary);
+          color: #fff;
+        }
+      }
+
+      .nav-badge {
+        background: #ef4444;
+        color: #fff;
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 0.1rem 0.45rem;
+        border-radius: 9999px;
+      }
+
+      .sidebar-footer {
+        padding: 1rem 1.15rem;
+        border-top: 1px solid var(--sidebar-border);
+      }
+
+      .user-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.7rem;
+        margin-bottom: 0.85rem;
+      }
+
+      .user-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 9999px;
+        background: rgba(79, 70, 229, 0.25);
+        color: #c7d2fe;
+        font-size: 0.78rem;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .user-meta {
+        min-width: 0;
+      }
+
+      .user-name {
+        font-weight: 600;
+        color: #fff;
+        font-size: 0.86rem;
+      }
+
+      .user-email {
+        font-size: 0.75rem;
+        color: #94a3b8;
+        margin-bottom: 0.4rem;
+        word-break: break-all;
+      }
+
+      .logout-btn {
+        width: 100%;
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.12);
+        color: #f1f5f9;
+
+        &:hover:not(:disabled) {
+          background: rgba(255, 255, 255, 0.12);
+        }
+      }
+
+      .main-area {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .topbar {
+        height: 58px;
+        background: var(--bg-surface);
+        border-bottom: 1px solid var(--border-color);
+        padding: 0 1.75rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: sticky;
+        top: 0;
+        z-index: 100;
+      }
+
+      .topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-left: auto;
+      }
+
+      .menu-toggle {
+        display: none;
+      }
+
+      .org-pill {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+        background: var(--bg-subtle);
+        border: 1px solid var(--border-color);
+        padding: 0.28rem 0.7rem;
+        border-radius: 9999px;
+      }
+
+      .notif-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+      }
+
+      .topbar-badge {
+        background: var(--brand-primary);
+        color: #fff;
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 0.08rem 0.42rem;
+        border-radius: 9999px;
+      }
+
+      .content {
+        flex: 1;
+        padding: 1.75rem;
+        max-width: 1320px;
+        width: 100%;
+        margin: 0 auto;
+      }
+
       @media (max-width: 768px) {
-        .sidebar { position: fixed; top: 0; bottom: 0; left: -260px; z-index: 900; transition: left 0.2s ease; &.open { left: 0; } }
-        .menu-toggle { display: inline-flex; }
-        .content { padding: 1.25rem; }
+        .mobile-overlay {
+          display: block;
+          position: fixed;
+          inset: 0;
+          background: rgba(15, 23, 42, 0.5);
+          z-index: 850;
+        }
+        .sidebar {
+          position: fixed;
+          top: 0;
+          bottom: 0;
+          left: -264px;
+          z-index: 900;
+          transition: left 0.2s ease;
+          &.open {
+            left: 0;
+          }
+        }
+        .menu-toggle {
+          display: inline-flex;
+        }
+        .topbar {
+          padding: 0 1rem;
+        }
+        .content {
+          padding: 1.15rem;
+        }
       }
     `,
   ],
@@ -187,6 +411,14 @@ export class AppShellComponent implements OnInit {
 
   ngOnInit(): void {
     this.notifService.refreshUnreadCount();
+  }
+
+  initials(name: string): string {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
   }
 
   onLogout(): void {

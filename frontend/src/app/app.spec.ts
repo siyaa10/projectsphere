@@ -6,8 +6,11 @@ import { App } from './app';
 import { LoginComponent } from './features/auth/login.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
 import { TaskListComponent } from './features/tasks/task-list.component';
+import { OrganizationListComponent } from './features/organizations/organization-list.component';
+import { AcceptInvitationComponent } from './features/onboarding/accept-invitation.component';
 import { AuthService } from './core/services/auth.service';
 import { ProjectService } from './core/services/project.service';
+import { InvitationService } from './core/services/invitation.service';
 
 describe('ProjectSphere Frontend', () => {
   it('should create the root app component', async () => {
@@ -99,6 +102,67 @@ describe('ProjectSphere Frontend', () => {
     expect(req.request.params.get('status')).toBe('ACTIVE');
     expect(req.request.params.get('page')).toBe('2');
     req.flush({ success: true, data: { items: [], total: 0, page: 2, page_size: 10, total_pages: 0 } });
+    httpMock.verify();
+  });
+
+  it('should require organization and initial admin fields when registering an organization', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OrganizationListComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(OrganizationListComponent);
+    const comp = fixture.componentInstance;
+    comp.openCreateModal();
+    expect(comp.orgForm.invalid).toBe(true);
+
+    comp.orgForm.patchValue({
+      name: 'Orion Robotics',
+      contact_email: 'hello@orion.test',
+      admin_full_name: 'Elena Vance',
+      admin_email: 'elena@orion.test',
+    });
+    expect(comp.orgForm.valid).toBe(true);
+  });
+
+  it('should validate invitation password strength and mismatch on AcceptInvitationComponent', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AcceptInvitationComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(AcceptInvitationComponent);
+    const comp = fixture.componentInstance;
+
+    comp.setupForm.setValue({ password: 'weak', confirmPassword: 'weak' });
+    expect(comp.setupForm.controls.password.invalid).toBe(true);
+
+    comp.setupForm.setValue({ password: 'StrongPass!123', confirmPassword: 'Different!123' });
+    expect(comp.setupForm.hasError('passwordMismatch')).toBe(true);
+
+    comp.setupForm.setValue({ password: 'StrongPass!123', confirmPassword: 'StrongPass!123' });
+    expect(comp.setupForm.valid).toBe(true);
+  });
+
+  it('should call InvitationService validate and accept endpoints', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const service = TestBed.inject(InvitationService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    service.validateInvitation('sample-token-123456').subscribe();
+    const valReq = httpMock.expectOne((r) => r.url.endsWith('/invitations/validate'));
+    expect(valReq.request.method).toBe('GET');
+    expect(valReq.request.params.get('token')).toBe('sample-token-123456');
+    valReq.flush({ success: true, data: {} });
+
+    service.acceptInvitation({ token: 'sample-token-123456', password: 'StrongPass!123' }).subscribe();
+    const accReq = httpMock.expectOne((r) => r.url.endsWith('/invitations/accept'));
+    expect(accReq.request.method).toBe('POST');
+    accReq.flush({ success: true, data: {} });
+
     httpMock.verify();
   });
 });

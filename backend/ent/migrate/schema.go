@@ -499,6 +499,62 @@ var (
 			},
 		},
 	}
+	// UserInvitationsColumns holds the columns for the "user_invitations" table.
+	UserInvitationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "email", Type: field.TypeString, Size: 255},
+		{Name: "token_hash", Type: field.TypeString, Unique: true, Size: 128},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "consumed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "organization_id", Type: field.TypeUUID},
+		{Name: "user_id", Type: field.TypeUUID},
+		{Name: "created_by_id", Type: field.TypeUUID},
+	}
+	// UserInvitationsTable holds the schema information for the "user_invitations" table.
+	UserInvitationsTable = &schema.Table{
+		Name:       "user_invitations",
+		Columns:    UserInvitationsColumns,
+		PrimaryKey: []*schema.Column{UserInvitationsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "user_invitations_organizations_invitations",
+				Columns:    []*schema.Column{UserInvitationsColumns[7]},
+				RefColumns: []*schema.Column{OrganizationsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "user_invitations_users_invitations",
+				Columns:    []*schema.Column{UserInvitationsColumns[8]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "user_invitations_users_sent_invitations",
+				Columns:    []*schema.Column{UserInvitationsColumns[9]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "userinvitation_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{UserInvitationsColumns[8]},
+			},
+			{
+				Name:    "userinvitation_organization_id",
+				Unique:  false,
+				Columns: []*schema.Column{UserInvitationsColumns[7]},
+			},
+			{
+				Name:    "userinvitation_email",
+				Unique:  false,
+				Columns: []*schema.Column{UserInvitationsColumns[3]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		AttachmentsTable,
@@ -510,6 +566,7 @@ var (
 		TasksTable,
 		TaskCommentsTable,
 		UsersTable,
+		UserInvitationsTable,
 	}
 )
 
@@ -534,4 +591,7 @@ func init() {
 	TaskCommentsTable.ForeignKeys[1].RefTable = TasksTable
 	TaskCommentsTable.ForeignKeys[2].RefTable = UsersTable
 	UsersTable.ForeignKeys[0].RefTable = OrganizationsTable
+	UserInvitationsTable.ForeignKeys[0].RefTable = OrganizationsTable
+	UserInvitationsTable.ForeignKeys[1].RefTable = UsersTable
+	UserInvitationsTable.ForeignKeys[2].RefTable = UsersTable
 }

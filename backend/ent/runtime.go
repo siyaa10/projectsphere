@@ -15,6 +15,7 @@ import (
 	"github.com/aurex/projectsphere/backend/ent/task"
 	"github.com/aurex/projectsphere/backend/ent/taskcomment"
 	"github.com/aurex/projectsphere/backend/ent/user"
+	"github.com/aurex/projectsphere/backend/ent/userinvitation"
 	"github.com/google/uuid"
 )
 
@@ -517,4 +518,59 @@ func init() {
 	userDescID := userMixinFields0[0].Descriptor()
 	// user.DefaultID holds the default value on creation for the id field.
 	user.DefaultID = userDescID.Default.(func() uuid.UUID)
+	userinvitationMixin := schema.UserInvitation{}.Mixin()
+	userinvitationMixinFields0 := userinvitationMixin[0].Fields()
+	_ = userinvitationMixinFields0
+	userinvitationFields := schema.UserInvitation{}.Fields()
+	_ = userinvitationFields
+	// userinvitationDescCreatedAt is the schema descriptor for created_at field.
+	userinvitationDescCreatedAt := userinvitationMixinFields0[1].Descriptor()
+	// userinvitation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	userinvitation.DefaultCreatedAt = userinvitationDescCreatedAt.Default.(func() time.Time)
+	// userinvitationDescUpdatedAt is the schema descriptor for updated_at field.
+	userinvitationDescUpdatedAt := userinvitationMixinFields0[2].Descriptor()
+	// userinvitation.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	userinvitation.DefaultUpdatedAt = userinvitationDescUpdatedAt.Default.(func() time.Time)
+	// userinvitation.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	userinvitation.UpdateDefaultUpdatedAt = userinvitationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// userinvitationDescEmail is the schema descriptor for email field.
+	userinvitationDescEmail := userinvitationFields[2].Descriptor()
+	// userinvitation.EmailValidator is a validator for the "email" field. It is called by the builders before save.
+	userinvitation.EmailValidator = func() func(string) error {
+		validators := userinvitationDescEmail.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(email string) error {
+			for _, fn := range fns {
+				if err := fn(email); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// userinvitationDescTokenHash is the schema descriptor for token_hash field.
+	userinvitationDescTokenHash := userinvitationFields[3].Descriptor()
+	// userinvitation.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
+	userinvitation.TokenHashValidator = func() func(string) error {
+		validators := userinvitationDescTokenHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(token_hash string) error {
+			for _, fn := range fns {
+				if err := fn(token_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// userinvitationDescID is the schema descriptor for id field.
+	userinvitationDescID := userinvitationMixinFields0[0].Descriptor()
+	// userinvitation.DefaultID holds the default value on creation for the id field.
+	userinvitation.DefaultID = userinvitationDescID.Default.(func() uuid.UUID)
 }

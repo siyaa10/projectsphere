@@ -32,11 +32,13 @@ type TestEnv struct {
 	Storage        *util.LocalFileStorage
 	OrgRepo        repository.OrganizationRepository
 	UserRepo       repository.UserRepository
+	InvRepo        repository.InvitationRepository
 	ProjectRepo    repository.ProjectRepository
 	TaskRepo       repository.TaskRepository
 	NotifRepo      repository.NotificationRepository
 	AuditRepo      repository.AuditRepository
 	AuthService    service.AuthService
+	InvService     service.InvitationService
 	OrgService     service.OrganizationService
 	UserService    service.UserService
 	ProjectService service.ProjectService
@@ -95,6 +97,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 
 	orgRepo := repository.NewOrganizationRepository(client)
 	userRepo := repository.NewUserRepository(client)
+	invRepo := repository.NewInvitationRepository(client)
 	projectRepo := repository.NewProjectRepository(client)
 	taskRepo := repository.NewTaskRepository(client)
 	notifRepo := repository.NewNotificationRepository(client)
@@ -103,14 +106,16 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	notifSvc := service.NewNotificationService(notifRepo, logger)
 	auditSvc := service.NewAuditService(auditRepo, logger)
 	authSvc := service.NewAuthService(userRepo, jwtManager, logger)
-	orgSvc := service.NewOrganizationService(orgRepo, auditSvc, logger)
-	userSvc := service.NewUserService(userRepo, auditSvc, logger)
+	invSvc := service.NewInvitationService(client, invRepo, auditSvc, logger)
+	orgSvc := service.NewOrganizationService(client, orgRepo, userRepo, auditSvc, "test", logger)
+	userSvc := service.NewUserService(userRepo, invRepo, auditSvc, logger)
 	projectSvc := service.NewProjectService(projectRepo, userRepo, notifSvc, auditSvc, logger)
 	taskSvc := service.NewTaskService(taskRepo, projectRepo, userRepo, storage, notifSvc, auditSvc, logger)
 	dashSvc := service.NewDashboardService(client)
 
 	healthH := handler.NewHealthHandler(db, "projectsphere-test")
 	authH := handler.NewAuthHandler(authSvc, logger)
+	invH := handler.NewInvitationHandler(invSvc)
 	orgH := handler.NewOrganizationHandler(orgSvc)
 	userH := handler.NewUserHandler(userSvc)
 	projectH := handler.NewProjectHandler(projectSvc)
@@ -125,6 +130,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 		UserRepo:            userRepo,
 		HealthHandler:       healthH,
 		AuthHandler:         authH,
+		InvitationHandler:   invH,
 		OrganizationHandler: orgH,
 		UserHandler:         userH,
 		ProjectHandler:      projectH,
@@ -155,11 +161,13 @@ func NewTestEnv(t *testing.T) *TestEnv {
 		Storage:        storage,
 		OrgRepo:        orgRepo,
 		UserRepo:       userRepo,
+		InvRepo:        invRepo,
 		ProjectRepo:    projectRepo,
 		TaskRepo:       taskRepo,
 		NotifRepo:      notifRepo,
 		AuditRepo:      auditRepo,
 		AuthService:    authSvc,
+		InvService:     invSvc,
 		OrgService:     orgSvc,
 		UserService:    userSvc,
 		ProjectService: projectSvc,

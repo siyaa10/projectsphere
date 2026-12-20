@@ -10,11 +10,20 @@ import { Project, ProjectPriority, ProjectStatus } from '../../core/models/proje
 import { Employee } from '../../core/models/user.model';
 import { ApiErrorResponse } from '../../core/models/api-response.model';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
 @Component({
   selector: 'app-project-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, DatePipe, StatusBadgeComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ReactiveFormsModule,
+    RouterLink,
+    DatePipe,
+    StatusBadgeComponent,
+    ConfirmDialogComponent,
+  ],
   template: `
     <div class="page-header">
       <div>
@@ -208,6 +217,15 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
         </div>
       </div>
     }
+
+    <app-confirm-dialog
+      [open]="!!confirmDeleteTarget()"
+      title="Delete Project"
+      [message]="'Are you sure you want to delete project ' + (confirmDeleteTarget()?.name || '') + '? This action cannot be undone.'"
+      confirmLabel="Delete Project"
+      (confirmed)="confirmDelete()"
+      (cancelled)="confirmDeleteTarget.set(null)"
+    />
   `,
   styles: [
     `
@@ -236,6 +254,7 @@ export class ProjectListComponent implements OnInit {
   readonly modalError = signal<string | null>(null);
   readonly modalOpen = signal(false);
   readonly editingProject = signal<Project | null>(null);
+  readonly confirmDeleteTarget = signal<Project | null>(null);
 
   readonly page = signal(1);
   readonly total = signal(0);
@@ -383,7 +402,13 @@ export class ProjectListComponent implements OnInit {
   }
 
   deleteProject(proj: Project): void {
-    if (!confirm(`Delete project "${proj.name}"?`)) return;
+    this.confirmDeleteTarget.set(proj);
+  }
+
+  confirmDelete(): void {
+    const proj = this.confirmDeleteTarget();
+    if (!proj) return;
+    this.confirmDeleteTarget.set(null);
     this.projectService.deleteProject(proj.id).subscribe({
       next: () => {
         this.toastService.success('Project deleted.');

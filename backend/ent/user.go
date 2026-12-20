@@ -61,9 +61,13 @@ type UserEdges struct {
 	Notifications []*Notification `json:"notifications,omitempty"`
 	// AuditLogs holds the value of the audit_logs edge.
 	AuditLogs []*AuditLog `json:"audit_logs,omitempty"`
+	// Invitations holds the value of the invitations edge.
+	Invitations []*UserInvitation `json:"invitations,omitempty"`
+	// SentInvitations holds the value of the sent_invitations edge.
+	SentInvitations []*UserInvitation `json:"sent_invitations,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [9]bool
+	loadedTypes [11]bool
 }
 
 // OrganizationOrErr returns the Organization value or an error if the edge
@@ -147,6 +151,24 @@ func (e UserEdges) AuditLogsOrErr() ([]*AuditLog, error) {
 		return e.AuditLogs, nil
 	}
 	return nil, &NotLoadedError{edge: "audit_logs"}
+}
+
+// InvitationsOrErr returns the Invitations value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) InvitationsOrErr() ([]*UserInvitation, error) {
+	if e.loadedTypes[9] {
+		return e.Invitations, nil
+	}
+	return nil, &NotLoadedError{edge: "invitations"}
+}
+
+// SentInvitationsOrErr returns the SentInvitations value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) SentInvitationsOrErr() ([]*UserInvitation, error) {
+	if e.loadedTypes[10] {
+		return e.SentInvitations, nil
+	}
+	return nil, &NotLoadedError{edge: "sent_invitations"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -288,6 +310,16 @@ func (_m *User) QueryNotifications() *NotificationQuery {
 // QueryAuditLogs queries the "audit_logs" edge of the User entity.
 func (_m *User) QueryAuditLogs() *AuditLogQuery {
 	return NewUserClient(_m.config).QueryAuditLogs(_m)
+}
+
+// QueryInvitations queries the "invitations" edge of the User entity.
+func (_m *User) QueryInvitations() *UserInvitationQuery {
+	return NewUserClient(_m.config).QueryInvitations(_m)
+}
+
+// QuerySentInvitations queries the "sent_invitations" edge of the User entity.
+func (_m *User) QuerySentInvitations() *UserInvitationQuery {
+	return NewUserClient(_m.config).QuerySentInvitations(_m)
 }
 
 // Update returns a builder for updating this User.

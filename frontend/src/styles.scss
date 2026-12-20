@@ -1,10 +1,15 @@
 /* ProjectSphere Enterprise SaaS Design System */
 
 :root {
-  --bg-app: #f8fafc;
+  --bg-app: #f4f6f9;
   --bg-surface: #ffffff;
   --bg-subtle: #f1f5f9;
+  --bg-hover: #f8fafc;
+  --sidebar-bg: #0b1120;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+
   --border-color: #e2e8f0;
+  --border-strong: #cbd5e1;
   --border-focus: #4f46e5;
 
   --text-primary: #0f172a;
@@ -14,6 +19,7 @@
   --brand-primary: #4f46e5;
   --brand-primary-hover: #4338ca;
   --brand-primary-light: #eef2ff;
+  --brand-primary-border: #c7d2fe;
 
   --success-bg: #ecfdf5;
   --success-text: #047857;
@@ -31,12 +37,13 @@
   --info-text: #1d4ed8;
   --info-border: #bfdbfe;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.14);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.14);
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  --radius-sm: 7px;
+  --radius-md: 11px;
   --radius-lg: 14px;
 }
 
@@ -62,23 +69,46 @@ h1, h2, h3, h4, p {
   margin: 0;
 }
 
+a {
+  color: var(--brand-primary);
+  text-decoration: none;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82em;
+  background: var(--bg-subtle);
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  color: var(--text-primary);
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  padding: 0.55rem 1rem;
+  padding: 0.56rem 1.05rem;
   font-size: 0.875rem;
   font-weight: 500;
+  font-family: inherit;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: none;
+  }
 
   &:disabled {
-    opacity: 0.6;
+    opacity: 0.58;
     cursor: not-allowed;
   }
 }
@@ -86,6 +116,7 @@ h1, h2, h3, h4, p {
 .btn-primary {
   background-color: var(--brand-primary);
   color: #ffffff;
+  box-shadow: var(--shadow-xs);
   &:hover:not(:disabled) {
     background-color: var(--brand-primary-hover);
   }
@@ -95,8 +126,10 @@ h1, h2, h3, h4, p {
   background-color: var(--bg-surface);
   color: var(--text-primary);
   border-color: var(--border-color);
+  box-shadow: var(--shadow-xs);
   &:hover:not(:disabled) {
     background-color: var(--bg-subtle);
+    border-color: var(--border-strong);
   }
 }
 
@@ -117,7 +150,7 @@ h1, h2, h3, h4, p {
 }
 
 .btn-sm {
-  padding: 0.35rem 0.7rem;
+  padding: 0.36rem 0.72rem;
   font-size: 0.8rem;
 }
 
@@ -130,20 +163,60 @@ h1, h2, h3, h4, p {
 }
 
 .card-header {
-  padding: 1.1rem 1.5rem;
+  padding: 1.05rem 1.4rem;
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
+
+  h3 {
+    font-size: 0.98rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 }
 
 .card-body {
-  padding: 1.5rem;
+  padding: 1.4rem;
+}
+
+/* Page Header */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  p {
+    color: var(--text-secondary);
+    margin-top: 0.25rem;
+    font-size: 0.9rem;
+  }
 }
 
 /* Forms */
+.form-section-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding-bottom: 0.45rem;
+  margin: 0.25rem 0 0.85rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
 .form-group {
   display: flex;
   flex-direction: column;
@@ -153,13 +226,18 @@ h1, h2, h3, h4, p {
 
 .form-label {
   font-size: 0.825rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-primary);
+}
+
+.form-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
 .form-control {
   width: 100%;
-  padding: 0.55rem 0.75rem;
+  padding: 0.56rem 0.78rem;
   font-size: 0.875rem;
   font-family: inherit;
   color: var(--text-primary);
@@ -182,11 +260,12 @@ h1, h2, h3, h4, p {
 .form-error {
   font-size: 0.78rem;
   color: var(--danger-text);
+  font-weight: 500;
 }
 
 /* Alerts */
 .alert {
-  padding: 0.75rem 1rem;
+  padding: 0.8rem 1rem;
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
   border: 1px solid transparent;
@@ -205,6 +284,18 @@ h1, h2, h3, h4, p {
   border-color: var(--success-border);
 }
 
+.alert-info {
+  background-color: var(--info-bg);
+  color: var(--info-text);
+  border-color: var(--info-border);
+}
+
+.alert-warning {
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: var(--warning-border);
+}
+
 /* Tables */
 .table-responsive {
   width: 100%;
@@ -218,10 +309,10 @@ h1, h2, h3, h4, p {
 
   th {
     padding: 0.75rem 1rem;
-    font-size: 0.75rem;
+    font-size: 0.73rem;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
     background-color: var(--bg-subtle);
     border-bottom: 1px solid var(--border-color);
@@ -235,12 +326,14 @@ h1, h2, h3, h4, p {
     color: var(--text-primary);
   }
 
-  tbody tr:hover {
-    background-color: #f8fafc;
-  }
-
-  tbody tr:last-child td {
-    border-bottom: none;
+  tbody tr {
+    transition: background-color 0.12s ease;
+    &:hover {
+      background-color: var(--bg-hover);
+    }
+    &:last-child td {
+      border-bottom: none;
+    }
   }
 }
 
@@ -251,6 +344,8 @@ h1, h2, h3, h4, p {
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .search-input {
@@ -260,14 +355,15 @@ h1, h2, h3, h4, p {
 
 .filter-select {
   width: auto;
-  min-width: 160px;
+  min-width: 155px;
 }
 
 /* Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(15, 23, 42, 0.5);
+  background-color: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -277,16 +373,17 @@ h1, h2, h3, h4, p {
 
 .modal-dialog {
   background: var(--bg-surface);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
   max-height: 90vh;
   overflow-y: auto;
 }
 
 .modal-header {
-  padding: 1.15rem 1.5rem;
+  padding: 1.15rem 1.45rem;
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
@@ -299,12 +396,13 @@ h1, h2, h3, h4, p {
 }
 
 .modal-body {
-  padding: 1.5rem;
+  padding: 1.45rem;
 }
 
 .modal-footer {
-  padding: 1rem 1.5rem;
+  padding: 1rem 1.45rem;
   border-top: 1px solid var(--border-color);
+  background: var(--bg-hover);
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
@@ -316,13 +414,19 @@ h1, h2, h3, h4, p {
   text-align: center;
   padding: 3rem 1.5rem;
   color: var(--text-muted);
+
+  h3 {
+    color: var(--text-primary);
+    font-size: 1rem;
+    margin-bottom: 0.35rem;
+  }
 }
 
 .spinner {
   display: inline-block;
   width: 1.25rem;
   height: 1.25rem;
-  border: 2px solid rgba(79, 70, 229, 0.25);
+  border: 2px solid rgba(79, 70, 229, 0.22);
   border-top-color: var(--brand-primary);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
@@ -334,22 +438,20 @@ h1, h2, h3, h4, p {
   }
 }
 
-.page-header {
+.pagination-bar {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  align-items: center;
   flex-wrap: wrap;
-  margin-bottom: 1.5rem;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
 
-  h1 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  p {
-    color: var(--text-secondary);
-    margin-top: 0.25rem;
-  }
+.pagination-btns {
+  display: flex;
+  gap: 0.5rem;
 }

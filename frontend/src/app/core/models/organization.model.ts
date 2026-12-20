@@ -17,6 +17,25 @@ export interface CreateOrganizationRequest {
   contact_email: string;
   contact_phone?: string;
   address?: string;
+  admin_full_name: string;
+  admin_email: string;
+}
+
+export interface OnboardingInfo {
+  admin_user_id: string;
+  admin_full_name: string;
+  admin_email: string;
+  admin_status: AccountStatus;
+  expires_at: string;
+  email_configured: boolean;
+  email_sent: boolean;
+  message: string;
+  dev_invitation_token?: string;
+  dev_invitation_path?: string;
+}
+
+export interface OrganizationRegistrationResponse extends Organization {
+  onboarding: OnboardingInfo;
 }
 
 export interface UpdateOrganizationRequest {

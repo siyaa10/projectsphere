@@ -7,6 +7,7 @@ import { AccountStatus } from '../models/auth.model';
 import {
   CreateOrganizationRequest,
   Organization,
+  OrganizationRegistrationResponse,
   UpdateOrganizationRequest,
 } from '../models/organization.model';
 
@@ -30,8 +31,10 @@ export class OrganizationService {
     return this.http.get<ApiResponse<Organization>>(`${this.apiUrl}/${id}`);
   }
 
-  createOrganization(payload: CreateOrganizationRequest): Observable<ApiResponse<Organization>> {
-    return this.http.post<ApiResponse<Organization>>(this.apiUrl, payload);
+  createOrganization(
+    payload: CreateOrganizationRequest,
+  ): Observable<ApiResponse<OrganizationRegistrationResponse>> {
+    return this.http.post<ApiResponse<OrganizationRegistrationResponse>>(this.apiUrl, payload);
   }
 
   updateOrganization(

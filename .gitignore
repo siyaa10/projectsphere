@@ -26,3 +26,7 @@ Thumbs.db
 
 # Generated files
 *.log
+
+# Uploaded files and temporary archives
+/backend/uploads/
+/backend/check.zip

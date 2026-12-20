@@ -58,9 +58,11 @@ type OrganizationEdges struct {
 	Notifications []*Notification `json:"notifications,omitempty"`
 	// AuditLogs holds the value of the audit_logs edge.
 	AuditLogs []*AuditLog `json:"audit_logs,omitempty"`
+	// Invitations holds the value of the invitations edge.
+	Invitations []*UserInvitation `json:"invitations,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [8]bool
+	loadedTypes [9]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -133,6 +135,15 @@ func (e OrganizationEdges) AuditLogsOrErr() ([]*AuditLog, error) {
 		return e.AuditLogs, nil
 	}
 	return nil, &NotLoadedError{edge: "audit_logs"}
+}
+
+// InvitationsOrErr returns the Invitations value or an error if the edge
+// was not loaded in eager-loading.
+func (e OrganizationEdges) InvitationsOrErr() ([]*UserInvitation, error) {
+	if e.loadedTypes[8] {
+		return e.Invitations, nil
+	}
+	return nil, &NotLoadedError{edge: "invitations"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -266,6 +277,11 @@ func (_m *Organization) QueryNotifications() *NotificationQuery {
 // QueryAuditLogs queries the "audit_logs" edge of the Organization entity.
 func (_m *Organization) QueryAuditLogs() *AuditLogQuery {
 	return NewOrganizationClient(_m.config).QueryAuditLogs(_m)
+}
+
+// QueryInvitations queries the "invitations" edge of the Organization entity.
+func (_m *Organization) QueryInvitations() *UserInvitationQuery {
+	return NewOrganizationClient(_m.config).QueryInvitations(_m)
 }
 
 // Update returns a builder for updating this Organization.

@@ -2,20 +2,25 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/aurex/projectsphere/backend/ent"
 	"github.com/aurex/projectsphere/backend/ent/organization"
+	"github.com/aurex/projectsphere/backend/ent/user"
 	"github.com/aurex/projectsphere/backend/internal/dto"
 	"github.com/aurex/projectsphere/backend/internal/repository"
 	"github.com/aurex/projectsphere/backend/internal/util"
 	"github.com/google/uuid"
 )
 
+const invitationTTL = 24 * time.Hour
+
 // OrganizationService handles platform-level and tenant-self organization management.
 type OrganizationService interface {
-	CreateOrganization(ctx context.Context, req dto.CreateOrganizationRequest) (*dto.OrganizationResponse, error)
+	CreateOrganization(ctx context.Context, req dto.CreateOrganizationRequest) (*dto.OrganizationRegistrationResponse, error)
 	ListOrganizations(ctx context.Context, filter dto.OrganizationFilter) ([]dto.OrganizationResponse, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (*dto.OrganizationResponse, error)
 	UpdateOrganization(ctx context.Context, id uuid.UUID, req dto.UpdateOrganizationRequest) (*dto.OrganizationResponse, error)
@@ -25,23 +30,38 @@ type OrganizationService interface {
 }
 
 type organizationService struct {
+	client   *ent.Client
 	orgRepo  repository.OrganizationRepository
+	userRepo repository.UserRepository
 	auditSvc AuditService
+	appEnv   string
 	logger   *slog.Logger
 }
 
 // NewOrganizationService creates a new OrganizationService.
-func NewOrganizationService(orgRepo repository.OrganizationRepository, auditSvc AuditService, logger *slog.Logger) OrganizationService {
+func NewOrganizationService(
+	client *ent.Client,
+	orgRepo repository.OrganizationRepository,
+	userRepo repository.UserRepository,
+	auditSvc AuditService,
+	appEnv string,
+	logger *slog.Logger,
+) OrganizationService {
 	return &organizationService{
+		client:   client,
 		orgRepo:  orgRepo,
+		userRepo: userRepo,
 		auditSvc: auditSvc,
+		appEnv:   strings.ToLower(strings.TrimSpace(appEnv)),
 		logger:   logger,
 	}
 }
 
-func (s *organizationService) CreateOrganization(ctx context.Context, req dto.CreateOrganizationRequest) (*dto.OrganizationResponse, error) {
+func (s *organizationService) CreateOrganization(ctx context.Context, req dto.CreateOrganizationRequest) (*dto.OrganizationRegistrationResponse, error) {
 	name := strings.TrimSpace(req.Name)
 	contactEmail := strings.ToLower(strings.TrimSpace(req.ContactEmail))
+	adminFullName := strings.TrimSpace(req.AdminFullName)
+	adminEmail := strings.ToLower(strings.TrimSpace(req.AdminEmail))
 
 	nameExists, err := s.orgRepo.ExistsByName(ctx, name)
 	if err != nil {
@@ -59,37 +79,142 @@ func (s *organizationService) CreateOrganization(ctx context.Context, req dto.Cr
 		return nil, util.NewConflictError("ORGANIZATION_EMAIL_EXISTS", "An organization with this contact email already exists")
 	}
 
+	adminEmailExists, err := s.userRepo.ExistsByEmail(ctx, adminEmail)
+	if err != nil {
+		return nil, util.NewInternalError(err)
+	}
+	if adminEmailExists {
+		return nil, util.NewConflictError("ADMIN_EMAIL_EXISTS", "A user with this admin email address already exists")
+	}
+
 	code, err := s.generateUniqueCode(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 
-	created, err := s.orgRepo.Create(ctx, repository.CreateOrganizationParams{
-		Name:         name,
-		Code:         code,
-		ContactEmail: contactEmail,
-		ContactPhone: req.ContactPhone,
-		Address:      req.Address,
-	})
+	// Generate random unusable initial password hash until admin accepts invitation.
+	placeholderSecret, _, err := util.GenerateSecureToken(32)
 	if err != nil {
-		if ent.IsConstraintError(err) {
-			return nil, util.NewConflictError("ORGANIZATION_CONFLICT", "Organization with duplicate name, code, or email already exists")
-		}
-		s.logger.Error("failed to create organization", slog.String("error", err.Error()))
+		return nil, util.NewInternalError(err)
+	}
+	placeholderHash, err := util.HashPassword(placeholderSecret[:32])
+	if err != nil {
 		return nil, util.NewInternalError(err)
 	}
 
-	s.logger.Info("organization registered",
-		slog.String("organization_id", created.ID.String()),
-		slog.String("code", created.Code),
-	)
-
-	if tc, ok := util.TenantFromContext(ctx); ok && s.auditSvc != nil {
-		s.auditSvc.Record(ctx, nil, tc.UserID, "ORGANIZATION_CREATED", "ORGANIZATION", &created.ID, "Registered organization "+created.Name)
+	plainToken, tokenHash, err := util.GenerateSecureToken(32)
+	if err != nil {
+		return nil, util.NewInternalError(err)
 	}
 
-	resp := toOrganizationResponse(created)
-	return &resp, nil
+	tc, hasActor := util.TenantFromContext(ctx)
+	expiresAt := time.Now().UTC().Add(invitationTTL)
+
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, util.NewInternalError(err)
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+	}()
+
+	orgBuilder := tx.Organization.Create().
+		SetName(name).
+		SetCode(code).
+		SetContactEmail(contactEmail).
+		SetStatus(organization.StatusACTIVE)
+	if phone := strings.TrimSpace(req.ContactPhone); phone != "" {
+		orgBuilder.SetContactPhone(phone)
+	}
+	if addr := strings.TrimSpace(req.Address); addr != "" {
+		orgBuilder.SetAddress(addr)
+	}
+
+	createdOrg, err := orgBuilder.Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		if ent.IsConstraintError(err) {
+			return nil, util.NewConflictError("ORGANIZATION_CONFLICT", "Organization with duplicate name, code, or email already exists")
+		}
+		s.logger.Error("failed to create organization in transaction", slog.String("error", err.Error()))
+		return nil, util.NewInternalError(err)
+	}
+
+	createdAdmin, err := tx.User.Create().
+		SetOrganizationID(createdOrg.ID).
+		SetFullName(adminFullName).
+		SetEmail(adminEmail).
+		SetPasswordHash(placeholderHash).
+		SetRole(user.RoleORGANIZATION_ADMIN).
+		SetStatus(user.StatusINACTIVE).
+		Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		if ent.IsConstraintError(err) {
+			return nil, util.NewConflictError("ADMIN_EMAIL_EXISTS", "A user with this admin email address already exists")
+		}
+		s.logger.Error("failed to create initial organization admin in transaction", slog.String("error", err.Error()))
+		return nil, util.NewInternalError(err)
+	}
+
+	createdByID := createdAdmin.ID
+	if hasActor {
+		createdByID = tc.UserID
+	}
+
+	_, err = tx.UserInvitation.Create().
+		SetOrganizationID(createdOrg.ID).
+		SetUserID(createdAdmin.ID).
+		SetEmail(adminEmail).
+		SetTokenHash(tokenHash).
+		SetExpiresAt(expiresAt).
+		SetCreatedByID(createdByID).
+		Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		s.logger.Error("failed to create admin invitation in transaction", slog.String("error", err.Error()))
+		return nil, util.NewInternalError(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, util.NewInternalError(err)
+	}
+
+	s.logger.Info("organization and initial admin invitation created",
+		slog.String("organization_id", createdOrg.ID.String()),
+		slog.String("code", createdOrg.Code),
+		slog.String("admin_user_id", createdAdmin.ID.String()),
+	)
+
+	if hasActor && s.auditSvc != nil {
+		s.auditSvc.Record(ctx, nil, tc.UserID, "ORGANIZATION_CREATED", "ORGANIZATION", &createdOrg.ID, fmt.Sprintf("Registered organization %s with initial admin %s", createdOrg.Name, createdAdmin.Email))
+	}
+
+	onboarding := dto.OnboardingInfo{
+		AdminUserID:     createdAdmin.ID,
+		AdminFullName:   createdAdmin.FullName,
+		AdminEmail:      createdAdmin.Email,
+		AdminStatus:     string(createdAdmin.Status),
+		ExpiresAt:       expiresAt,
+		EmailConfigured: false,
+		EmailSent:       false,
+		Message:         "Email delivery is not configured. Share the local development invitation link with the Organization Admin to set their password.",
+	}
+
+	if s.appEnv != "production" {
+		onboarding.DevInvitationToken = plainToken
+		onboarding.DevInvitationPath = "/accept-invitation?token=" + plainToken
+	} else {
+		onboarding.Message = "Organization and initial admin provisioned. Invitation email delivery is not configured in this environment."
+	}
+
+	return &dto.OrganizationRegistrationResponse{
+		OrganizationResponse: toOrganizationResponse(createdOrg),
+		Onboarding:           onboarding,
+	}, nil
 }
 
 func (s *organizationService) ListOrganizations(ctx context.Context, filter dto.OrganizationFilter) ([]dto.OrganizationResponse, error) {

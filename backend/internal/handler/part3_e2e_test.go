@@ -53,12 +53,16 @@ func TestEndToEndProjectTaskCollaborationDashboardsAndSecurity(t *testing.T) {
 	})
 
 	orgA, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Apex Engineering",
-		ContactEmail: "admin@apex.test",
+		Name:          "Apex Engineering",
+		ContactEmail:  "admin@apex.test",
+		AdminFullName: "Apex Init Admin",
+		AdminEmail:    "init@apex.test",
 	})
 	orgB, _ := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
-		Name:         "Boreal Systems",
-		ContactEmail: "admin@boreal.test",
+		Name:          "Boreal Systems",
+		ContactEmail:  "admin@boreal.test",
+		AdminFullName: "Boreal Init Admin",
+		AdminEmail:    "init@boreal.test",
 	})
 
 	// Create Org A Admin, PM, Team Member, and Org B Admin
