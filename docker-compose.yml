@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-projectsphere_dev_pw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-projectsphere}
     ports:
       - "${POSTGRES_HOST_PORT:-5433}:5432"
@@ -37,16 +37,16 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-projectsphere_dev_pw}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       DB_NAME: ${POSTGRES_DB:-projectsphere}
       DB_SSLMODE: disable
-      JWT_SECRET: ${JWT_SECRET:-replace-with-a-strong-256-bit-secret-key}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-60}
       JWT_ISSUER: ${JWT_ISSUER:-projectsphere}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4201,http://localhost:4200}
       UPLOAD_DIR: /app/uploads
-      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-superadmin@projectsphere.local}
-      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-ChangeMe!StrongPassword123}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
       SUPER_ADMIN_FULL_NAME: ${SUPER_ADMIN_FULL_NAME:-Platform Super Admin}
     ports:
       - "${BACKEND_HOST_PORT:-8081}:8080"

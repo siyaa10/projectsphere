@@ -130,21 +130,21 @@ erDiagram
         timestamp updated_at
     }
 
-    ORGANIZATIONS ||--o{ USERS : "has"
+    ORGANIZATIONS o|--o{ USERS : "has (nullable for SUPER_ADMIN)"
     ORGANIZATIONS ||--o{ USER_INVITATIONS : "scopes"
     ORGANIZATIONS ||--o{ PROJECTS : "owns"
     ORGANIZATIONS ||--o{ PROJECT_MEMBERS : "scopes"
     ORGANIZATIONS ||--o{ TASKS : "scopes"
     ORGANIZATIONS ||--o{ TASK_COMMENTS : "scopes"
     ORGANIZATIONS ||--o{ ATTACHMENTS : "scopes"
-    ORGANIZATIONS ||--o{ NOTIFICATIONS : "scopes"
-    ORGANIZATIONS ||--o{ AUDIT_LOGS : "scopes"
+    ORGANIZATIONS o|--o{ NOTIFICATIONS : "scopes (nullable)"
+    ORGANIZATIONS o|--o{ AUDIT_LOGS : "scopes (nullable for platform)"
 
     USERS ||--o{ USER_INVITATIONS : "invited_user"
     USERS ||--o{ USER_INVITATIONS : "created_by"
-    USERS ||--o{ PROJECTS : "manages"
+    USERS o|--o{ PROJECTS : "manages (nullable)"
     USERS ||--o{ PROJECT_MEMBERS : "belongs_to"
-    USERS ||--o{ TASKS : "assigned_to"
+    USERS o|--o{ TASKS : "assigned_to (nullable)"
     USERS ||--o{ TASKS : "created_by"
     USERS ||--o{ TASK_COMMENTS : "authors"
     USERS ||--o{ ATTACHMENTS : "uploads"
