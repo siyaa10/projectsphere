@@ -30,3 +30,10 @@ Thumbs.db
 # Uploaded files and temporary archives
 /backend/uploads/
 /backend/check.zip
+
+# Playwright test artifacts
+/frontend/test-results/
+/frontend/playwright-report/
+
+# Database backups
+*.dump

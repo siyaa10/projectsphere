@@ -128,6 +128,43 @@ go run ./cmd/demo-seed
 
 ---
 
+### End-to-End Testing (Playwright)
+
+ProjectSphere includes a browser-based end-to-end test using Playwright to verify the Super Admin authentication and dashboard workflow against the running application and backend API.
+
+**Workflow covered:**
+1. Opens the ProjectSphere login page.
+2. Signs in using Super Admin credentials.
+3. Verifies successful authentication and redirection to the dashboard.
+4. Confirms that platform dashboard metrics and activity sections are displayed.
+
+**Prerequisites:**
+- Docker Compose application running.
+- Frontend accessible at `http://localhost:4201`.
+- Super Admin credentials configured in the root `.env` file.
+
+**Run the E2E test (Windows PowerShell):**
+
+```powershell
+cd frontend
+
+# Install Chromium (first-time setup)
+npx playwright install chromium
+
+# Load credentials from the root .env file
+$envLines = Get-Content ..\.env
+$emailLine = $envLines | Where-Object { $_ -match '^SUPER_ADMIN_EMAIL=' } | Select-Object -First 1
+$passwordLine = $envLines | Where-Object { $_ -match '^SUPER_ADMIN_PASSWORD=' } | Select-Object -First 1
+
+$env:SUPER_ADMIN_EMAIL = ($emailLine -split '=', 2)[1].Trim().Trim('"').Trim("'")
+$env:SUPER_ADMIN_PASSWORD = ($passwordLine -split '=', 2)[1].Trim().Trim('"').Trim("'")
+
+# Execute Playwright tests
+npm run test:e2e
+```
+
+**Verified result:** 1 Playwright E2E test passed, covering the Super Admin login-to-dashboard workflow.
+
 ## Testing & CI/CD
 
 ### Commands
