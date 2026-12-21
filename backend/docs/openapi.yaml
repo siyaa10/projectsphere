@@ -1,0 +1,1124 @@
+openapi: 3.0.3
+info:
+  title: ProjectSphere REST API
+  version: 1.0.0
+  description: |
+    Multi-tenant Team & Resource Management Platform REST API built with Go, Gin, Ent ORM, and PostgreSQL.
+    All tenant-scoped endpoints enforce server-side tenant isolation via JWT-backed `TenantContext`.
+servers:
+  - url: http://localhost:8080/api
+    description: Local development backend
+  - url: http://localhost:8081/api
+    description: Docker Compose backend
+  - url: http://localhost:4201/api
+    description: Docker Compose Nginx proxy
+
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Invitations
+  - name: Dashboard
+  - name: Organizations
+  - name: Users
+  - name: Projects
+  - name: Tasks
+  - name: Comments
+  - name: Attachments
+  - name: Notifications
+  - name: AuditLogs
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    APIErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties:
+                type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    UserSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+          nullable: true
+        organization_name:
+          type: string
+          nullable: true
+        organization_code:
+          type: string
+          nullable: true
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [SUPER_ADMIN, ORGANIZATION_ADMIN, PROJECT_MANAGER, TEAM_MEMBER]
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 16
+          maxLength: 256
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+
+    CreateOrganizationRequest:
+      type: object
+      required: [name, contact_email, admin_full_name, admin_email]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        contact_email:
+          type: string
+          format: email
+        contact_phone:
+          type: string
+          maxLength: 32
+        address:
+          type: string
+          maxLength: 500
+        admin_full_name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        admin_email:
+          type: string
+          format: email
+
+    UpdateOrganizationRequest:
+      type: object
+      required: [name, contact_email]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        contact_email:
+          type: string
+          format: email
+        contact_phone:
+          type: string
+        address:
+          type: string
+
+    UpdateStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+
+    OrganizationResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        code:
+          type: string
+        contact_email:
+          type: string
+        contact_phone:
+          type: string
+        address:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateUserRequest:
+      type: object
+      required: [full_name, email, password, role]
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+        role:
+          type: string
+          enum: [PROJECT_MANAGER, TEAM_MEMBER]
+
+    UpdateUserRequest:
+      type: object
+      required: [full_name, email, role]
+      properties:
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [PROJECT_MANAGER, TEAM_MEMBER]
+
+    ProjectRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+        start_date:
+          type: string
+          format: date-time
+          nullable: true
+        end_date:
+          type: string
+          format: date-time
+          nullable: true
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, ARCHIVED]
+        manager_id:
+          type: string
+          format: uuid
+          nullable: true
+
+    AddProjectMemberRequest:
+      type: object
+      required: [user_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        project_role:
+          type: string
+          enum: [MANAGER, MEMBER]
+
+    CreateTaskRequest:
+      type: object
+      required: [project_id, title]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [TODO, IN_PROGRESS, IN_REVIEW, COMPLETED]
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+
+    UpdateTaskRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+        description:
+          type: string
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        priority:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        status:
+          type: string
+          enum: [TODO, IN_PROGRESS, IN_REVIEW, COMPLETED]
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+
+    UpdateTaskStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [TODO, IN_PROGRESS, IN_REVIEW, COMPLETED]
+
+    CreateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Service & PostgreSQL health check
+      responses:
+        "200":
+          description: Service healthy
+        "503":
+          description: Database unreachable
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate user across all four roles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: JWT issued with server-resolved UserSummary
+        "400":
+          description: Validation error
+        "401":
+          description: Invalid credentials
+        "403":
+          description: Deactivated user or organization
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      security: [{ BearerAuth: [] }]
+      summary: Log out current user
+      responses:
+        "200":
+          description: Logged out successfully
+        "401":
+          description: Unauthorized
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      security: [{ BearerAuth: [] }]
+      summary: Get current authenticated user profile
+      responses:
+        "200":
+          description: Current user profile
+        "401":
+          description: Unauthorized
+        "403":
+          description: Inactive user or organization
+
+  /invitations/validate:
+    get:
+      tags: [Invitations]
+      summary: Validate an Organization Admin onboarding token
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Invitation metadata
+        "404":
+          description: Invalid token
+        "409":
+          description: Invitation already used
+        "410":
+          description: Invitation expired
+
+  /invitations/accept:
+    post:
+      tags: [Invitations]
+      summary: Set initial password and activate Organization Admin account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptInvitationRequest"
+      responses:
+        "200":
+          description: Account activated
+        "400":
+          description: Weak password or invalid payload
+        "404":
+          description: Invalid token
+        "409":
+          description: Invitation already consumed
+        "410":
+          description: Invitation expired
+
+  /dashboard:
+    get:
+      tags: [Dashboard]
+      security: [{ BearerAuth: [] }]
+      summary: Get role-specific database-calculated dashboard metrics
+      responses:
+        "200":
+          description: Role-specific dashboard payload
+        "401":
+          description: Unauthorized
+
+  /organizations:
+    post:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Register organization and provision initial Organization Admin (SUPER_ADMIN only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrganizationRequest"
+      responses:
+        "201":
+          description: Organization & initial admin invitation created
+        "403":
+          description: Forbidden (requires SUPER_ADMIN)
+        "409":
+          description: Duplicate organization name, contact email, or admin email
+    get:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: List organizations (SUPER_ADMIN only)
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+      responses:
+        "200":
+          description: List of organizations
+        "403":
+          description: Forbidden
+
+  /organizations/me:
+    get:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Get authenticated Organization Admin's own organization profile
+      responses:
+        "200":
+          description: Own organization details
+        "403":
+          description: Forbidden
+    put:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Update authenticated Organization Admin's own organization profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Updated organization
+        "409":
+          description: Duplicate name or email
+
+  /organizations/{id}:
+    get:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Get organization by ID (SUPER_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Organization details
+        "404":
+          description: Not found
+    put:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Update organization (SUPER_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Updated organization
+        "404":
+          description: Not found
+
+  /organizations/{id}/status:
+    patch:
+      tags: [Organizations]
+      security: [{ BearerAuth: [] }]
+      summary: Activate or deactivate organization (SUPER_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStatusRequest"
+      responses:
+        "200":
+          description: Organization status updated
+
+  /users:
+    get:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: List employees in own organization (ORGANIZATION_ADMIN only)
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: role
+          schema: { type: string, enum: [ORGANIZATION_ADMIN, PROJECT_MANAGER, TEAM_MEMBER] }
+        - in: query
+          name: status
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+      responses:
+        "200":
+          description: Organization employees
+        "403":
+          description: Forbidden
+    post:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Create employee in own organization (ORGANIZATION_ADMIN only; PROJECT_MANAGER or TEAM_MEMBER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: Employee created
+        "403":
+          description: Role escalation forbidden
+        "409":
+          description: Email exists
+
+  /users/{id}:
+    get:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Get employee by ID in own organization (ORGANIZATION_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Employee details
+        "404":
+          description: Not found or cross-tenant
+    put:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Update employee in own organization (ORGANIZATION_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Employee updated
+        "403":
+          description: Forbidden role change
+        "404":
+          description: Not found
+
+  /users/{id}/status:
+    patch:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Activate or deactivate employee (ORGANIZATION_ADMIN only)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStatusRequest"
+      responses:
+        "200":
+          description: Employee status updated
+        "400":
+          description: Self-deactivation or pending invitation activation blocked
+
+  /projects/candidates:
+    get:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: List organization employees eligible for project membership (ORGANIZATION_ADMIN, PROJECT_MANAGER)
+      responses:
+        "200":
+          description: Candidate employees
+
+  /projects:
+    post:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Create project (ORGANIZATION_ADMIN, PROJECT_MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectRequest"
+      responses:
+        "201":
+          description: Project created
+    get:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: List projects scoped to tenant and role
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string, enum: [PLANNING, ACTIVE, ON_HOLD, COMPLETED, ARCHIVED] }
+        - in: query
+          name: priority
+          schema: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        - in: query
+          name: manager_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, default: 10 }
+        - in: query
+          name: sort_by
+          schema: { type: string, enum: [name, priority, status, end_date, created_at] }
+        - in: query
+          name: sort_dir
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Paginated projects
+
+  /projects/{id}:
+    get:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Get project details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project details
+        "403":
+          description: Not a project member
+        "404":
+          description: Not found
+    put:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Update project (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectRequest"
+      responses:
+        "200":
+          description: Updated project
+    delete:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Delete project (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project deleted
+
+  /projects/{id}/members:
+    get:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: List project members
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project members
+    post:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Add organization employee to project (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddProjectMemberRequest"
+      responses:
+        "201":
+          description: Member added
+        "409":
+          description: Duplicate membership
+
+  /projects/{id}/members/{userId}:
+    delete:
+      tags: [Projects]
+      security: [{ BearerAuth: [] }]
+      summary: Remove member from project and immediately revoke project task/comment/attachment access
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Member removed
+
+  /tasks:
+    post:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Create task in project (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+      responses:
+        "201":
+          description: Task created
+    get:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: List tasks scoped to tenant, role, and active project membership
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string, enum: [TODO, IN_PROGRESS, IN_REVIEW, COMPLETED] }
+        - in: query
+          name: priority
+          schema: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        - in: query
+          name: project_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: assignee_id
+          schema: { type: string, format: uuid }
+        - in: query
+          name: overdue
+          schema: { type: boolean }
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, default: 10 }
+        - in: query
+          name: sort_by
+          schema: { type: string, enum: [title, priority, status, due_date, created_at] }
+        - in: query
+          name: sort_dir
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Paginated tasks
+
+  /tasks/my:
+    get:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: List tasks assigned to authenticated user in active projects
+      responses:
+        "200":
+          description: Paginated assigned tasks
+
+  /tasks/{id}:
+    get:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Get task details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Task details
+        "403":
+          description: Access denied
+    put:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Update task (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskRequest"
+      responses:
+        "200":
+          description: Task updated
+    delete:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Delete task (ORGANIZATION_ADMIN or assigned PROJECT_MANAGER)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Task deleted
+
+  /tasks/{id}/status:
+    patch:
+      tags: [Tasks]
+      security: [{ BearerAuth: [] }]
+      summary: Update task status (authorized project member assignee, PM, or Org Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskStatusRequest"
+      responses:
+        "200":
+          description: Task status updated
+        "403":
+          description: Forbidden
+
+  /tasks/{id}/comments:
+    get:
+      tags: [Comments]
+      security: [{ BearerAuth: [] }]
+      summary: List comments on a task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Task comments
+    post:
+      tags: [Comments]
+      security: [{ BearerAuth: [] }]
+      summary: Add comment to a task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+      responses:
+        "201":
+          description: Comment created
+
+  /tasks/{id}/comments/{commentId}:
+    delete:
+      tags: [Comments]
+      security: [{ BearerAuth: [] }]
+      summary: Delete comment (author, PM, or Org Admin with active project access)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: commentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Comment deleted
+
+  /tasks/{id}/attachments:
+    get:
+      tags: [Attachments]
+      security: [{ BearerAuth: [] }]
+      summary: List attachment metadata for a task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Attachment metadata list
+    post:
+      tags: [Attachments]
+      security: [{ BearerAuth: [] }]
+      summary: Upload deliverable file to a task (max 10 MB, validated extensions)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: File uploaded
+        "400":
+          description: Unsupported file type or size limit exceeded
+
+  /attachments/{attachmentId}/download:
+    get:
+      tags: [Attachments]
+      security: [{ BearerAuth: [] }]
+      summary: Download authorized task attachment
+      parameters:
+        - in: path
+          name: attachmentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: File binary stream
+        "403":
+          description: Access denied
+        "404":
+          description: Not found
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: List notifications for authenticated recipient
+      parameters:
+        - in: query
+          name: unread_only
+          schema: { type: boolean }
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, default: 15 }
+      responses:
+        "200":
+          description: Paginated notifications
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: Get unread notification count
+      responses:
+        "200":
+          description: Unread count
+
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: Mark notification as read
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Marked as read
+
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: Mark all notifications for authenticated user as read
+      responses:
+        "200":
+          description: All marked as read
+
+  /audit-logs:
+    get:
+      tags: [AuditLogs]
+      security: [{ BearerAuth: [] }]
+      summary: List immutable audit logs (SUPER_ADMIN sees platform logs only; ORGANIZATION_ADMIN sees own org logs only)
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: action
+          schema: { type: string }
+        - in: query
+          name: entity_type
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Paginated audit logs
+        "403":
+          description: Forbidden for PROJECT_MANAGER and TEAM_MEMBER
