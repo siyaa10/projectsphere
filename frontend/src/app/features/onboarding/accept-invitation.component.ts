@@ -84,36 +84,62 @@ function passwordMatchValidator(group: AbstractControl): ValidationErrors | null
           <form [formGroup]="setupForm" (ngSubmit)="onSubmit()" novalidate>
             <div class="form-group">
               <label class="form-label" for="newPassword">Create Password *</label>
-              <input
-                id="newPassword"
-                type="password"
-                class="form-control"
-                [class.is-invalid]="isInvalid('password')"
-                formControlName="password"
-                placeholder="Minimum 8 chars, uppercase, lowercase &amp; number"
-                autocomplete="new-password"
-              />
-              @if (isInvalid('password')) {
-                <span class="form-error">
-                  Password must be 8-72 characters and include uppercase, lowercase, and a number.
-                </span>
-              }
+              <div class="password-wrap">
+                <input
+                  id="newPassword"
+                  [type]="showPassword() ? 'text' : 'password'"
+                  class="form-control password-input"
+                  [class.is-invalid]="isInvalid('password')"
+                  formControlName="password"
+                  placeholder="Minimum 8 chars, uppercase, lowercase &amp; number"
+                  autocomplete="new-password"
+                />
+                <button
+                  type="button"
+                  class="toggle-pw"
+                  tabindex="-1"
+                  (click)="showPassword.set(!showPassword())"
+                  [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+                >
+                  {{ showPassword() ? 'Hide' : 'Show' }}
+                </button>
+              </div>
+              <div class="form-feedback-slot">
+                @if (isInvalid('password')) {
+                  <span class="form-error">
+                    Password must be 8-72 characters and include uppercase, lowercase, and a number.
+                  </span>
+                }
+              </div>
             </div>
 
             <div class="form-group">
               <label class="form-label" for="confirmPassword">Confirm Password *</label>
-              <input
-                id="confirmPassword"
-                type="password"
-                class="form-control"
-                [class.is-invalid]="isInvalid('confirmPassword') || setupForm.hasError('passwordMismatch')"
-                formControlName="confirmPassword"
-                placeholder="Re-enter your password"
-                autocomplete="new-password"
-              />
-              @if (setupForm.hasError('passwordMismatch') && setupForm.controls.confirmPassword.touched) {
-                <span class="form-error">Passwords do not match.</span>
-              }
+              <div class="password-wrap">
+                <input
+                  id="confirmPassword"
+                  [type]="showConfirmPassword() ? 'text' : 'password'"
+                  class="form-control password-input"
+                  [class.is-invalid]="isInvalid('confirmPassword') || (setupForm.hasError('passwordMismatch') && setupForm.controls.confirmPassword.touched)"
+                  formControlName="confirmPassword"
+                  placeholder="Re-enter your password"
+                  autocomplete="new-password"
+                />
+                <button
+                  type="button"
+                  class="toggle-pw"
+                  tabindex="-1"
+                  (click)="showConfirmPassword.set(!showConfirmPassword())"
+                  [attr.aria-label]="showConfirmPassword() ? 'Hide confirm password' : 'Show confirm password'"
+                >
+                  {{ showConfirmPassword() ? 'Hide' : 'Show' }}
+                </button>
+              </div>
+              <div class="form-feedback-slot">
+                @if (setupForm.hasError('passwordMismatch') && setupForm.controls.confirmPassword.touched) {
+                  <span class="form-error">Passwords do not match.</span>
+                }
+              </div>
             </div>
 
             <button type="submit" class="btn btn-primary submit-btn" [disabled]="submitting()">
@@ -198,6 +224,37 @@ function passwordMatchValidator(group: AbstractControl): ValidationErrors | null
         color: var(--text-muted);
       }
 
+      .password-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .password-input {
+        padding-right: 3.5rem;
+      }
+
+      .toggle-pw {
+        position: absolute;
+        right: 0.65rem;
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 0.2rem 0.35rem;
+        z-index: 2;
+
+        &:hover {
+          color: var(--text-primary);
+        }
+      }
+
+      .form-feedback-slot {
+        min-height: 1.2rem;
+      }
+
       .submit-btn {
         width: 100%;
         padding: 0.7rem 1rem;
@@ -222,6 +279,8 @@ export class AcceptInvitationComponent implements OnInit {
   readonly validating = signal(true);
   readonly submitting = signal(false);
   readonly activated = signal(false);
+  readonly showPassword = signal(false);
+  readonly showConfirmPassword = signal(false);
   readonly invitation = signal<ValidateInvitationResponse | null>(null);
   readonly validationError = signal<string | null>(null);
   readonly submitError = signal<string | null>(null);

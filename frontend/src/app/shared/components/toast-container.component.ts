@@ -34,9 +34,11 @@ import { ToastService } from '../../core/services/toast.service';
         flex-direction: column;
         gap: 0.5rem;
         max-width: 380px;
+        pointer-events: none;
       }
 
       .toast {
+        pointer-events: auto;
         display: flex;
         align-items: center;
         justify-content: space-between;

@@ -71,6 +71,18 @@ go run ./cmd/seed
 
 The command is idempotent: if a `SUPER_ADMIN` already exists, it exits cleanly without duplicating or overwriting credentials.
 
+## Optional Demo Seed Data (Development / Assessment)
+
+To populate a dedicated demo organization (**Meridian Cloud Solutions**, code `meridian-demo`) with 7 employees, 3 projects, 12 tasks (across statuses, priorities, and past/future due dates), and project memberships:
+
+```bash
+go run ./cmd/demo-seed
+```
+
+- **Idempotency**: The seed command checks for existing records by organization code (`meridian-demo`), user email, project name, membership pair, and task title, so running it repeatedly creates no duplicates and never modifies or deletes existing user-created data.
+- **Production Guard**: `cmd/demo-seed` refuses to run when `APP_ENV=production`.
+- **Demo Password**: Set `DEMO_USER_PASSWORD` in `.env` (defaults to `DemoUser!2026` in non-production environments).
+
 ## Running the Server
 
 ```bash

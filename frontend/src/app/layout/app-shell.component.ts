@@ -51,7 +51,13 @@ interface NavItem {
 
         <div class="sidebar-footer">
           @if (user(); as u) {
-            <div class="user-card">
+            <a
+              routerLink="/profile"
+              routerLinkActive="active"
+              class="user-card"
+              title="View My Profile"
+              (click)="mobileMenuOpen.set(false)"
+            >
               <div class="user-avatar">{{ initials(u.full_name) }}</div>
               <div class="user-meta">
                 <div class="user-name">{{ u.full_name }}</div>
@@ -60,7 +66,7 @@ interface NavItem {
                   <app-status-badge [status]="u.role" variant="role" />
                 </div>
               </div>
-            </div>
+            </a>
           }
           <button type="button" class="btn btn-secondary btn-sm logout-btn" (click)="onLogout()">
             Sign Out
@@ -207,6 +213,20 @@ interface NavItem {
         align-items: flex-start;
         gap: 0.7rem;
         margin-bottom: 0.85rem;
+        padding: 0.55rem 0.6rem;
+        border-radius: var(--radius-sm);
+        text-decoration: none;
+        color: inherit;
+        transition: background-color 0.15s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.08);
+          text-decoration: none;
+        }
+
+        &.active {
+          background: rgba(79, 70, 229, 0.25);
+        }
       }
 
       .user-avatar {

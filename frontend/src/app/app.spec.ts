@@ -10,6 +10,7 @@ import { OrganizationListComponent } from './features/organizations/organization
 import { AcceptInvitationComponent } from './features/onboarding/accept-invitation.component';
 import { EmployeeListComponent } from './features/users/employee-list.component';
 import { ProjectDetailComponent } from './features/projects/project-detail.component';
+import { ProfileComponent } from './features/profile/profile.component';
 import { AuthService } from './core/services/auth.service';
 import { ProjectService } from './core/services/project.service';
 import { InvitationService } from './core/services/invitation.service';
@@ -225,6 +226,38 @@ describe('ProjectSphere Frontend', () => {
     delReq.flush({ success: true, data: null });
     const listReq = httpMock.expectOne((r) => r.method === 'GET' && r.url.endsWith('/members'));
     listReq.flush({ success: true, data: [] });
+    httpMock.verify();
+  });
+
+  it('should load authenticated user profile in ProfileComponent', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ProfileComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ProfileComponent);
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne((r) => r.method === 'GET' && r.url.endsWith('/auth/me'));
+    req.flush({
+      success: true,
+      data: {
+        id: 'u-1',
+        organization_id: 'o-1',
+        organization_name: 'Meridian Cloud Solutions',
+        organization_code: 'meridian-demo',
+        full_name: 'Rachel Green',
+        email: 'rachel.admin@meridian.demo',
+        role: 'ORGANIZATION_ADMIN',
+        status: 'ACTIVE',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    });
+
+    expect(fixture.componentInstance.profile()?.full_name).toBe('Rachel Green');
+    expect(fixture.componentInstance.profile()?.organization_code).toBe('meridian-demo');
     httpMock.verify();
   });
 });
