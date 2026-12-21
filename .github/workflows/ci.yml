@@ -83,7 +83,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-            - name: Validate Docker Compose configuration
+      - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-validation-password
           JWT_SECRET: ci-validation-secret-at-least-32-characters-long
