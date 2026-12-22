@@ -109,7 +109,7 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	invSvc := service.NewInvitationService(client, invRepo, auditSvc, logger)
 	orgSvc := service.NewOrganizationService(client, orgRepo, userRepo, auditSvc, "test", logger)
 	userSvc := service.NewUserService(userRepo, invRepo, auditSvc, logger)
-	projectSvc := service.NewProjectService(projectRepo, userRepo, notifSvc, auditSvc, logger)
+	projectSvc := service.NewProjectService(projectRepo, userRepo, storage, notifSvc, auditSvc, logger)
 	taskSvc := service.NewTaskService(taskRepo, projectRepo, userRepo, storage, notifSvc, auditSvc, logger)
 	dashSvc := service.NewDashboardService(client)
 

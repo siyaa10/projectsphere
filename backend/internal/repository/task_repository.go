@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ type TaskRepository interface {
 	ListScoped(ctx context.Context, filter dto.TaskFilter, pg util.PaginationParams, restrictToAssignee *uuid.UUID, restrictToManagerProjects *uuid.UUID) ([]*ent.Task, int, error)
 	UpdateScoped(ctx context.Context, id uuid.UUID, params UpdateTaskParams) (*ent.Task, error)
 	UpdateStatusScoped(ctx context.Context, id uuid.UUID, status task.Status) (*ent.Task, error)
-	DeleteScoped(ctx context.Context, id uuid.UUID) error
+	DeleteScoped(ctx context.Context, id uuid.UUID) ([]string, error)
 
 	CreateComment(ctx context.Context, orgID, taskID, authorID uuid.UUID, content string) (*ent.TaskComment, error)
 	ListComments(ctx context.Context, orgID, taskID uuid.UUID) ([]*ent.TaskComment, error)
@@ -269,12 +270,60 @@ func (r *entTaskRepository) UpdateStatusScoped(ctx context.Context, id uuid.UUID
 	return r.GetByIDScoped(ctx, existing.ID)
 }
 
-func (r *entTaskRepository) DeleteScoped(ctx context.Context, id uuid.UUID) error {
+func (r *entTaskRepository) DeleteScoped(ctx context.Context, id uuid.UUID) ([]string, error) {
 	existing, err := r.GetByIDScoped(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return r.client.Task.DeleteOneID(existing.ID).Exec(ctx)
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("start task delete transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	orgID := existing.OrganizationID
+
+	storedFilenames, err := tx.Attachment.Query().
+		Where(
+			attachment.OrganizationIDEQ(orgID),
+			attachment.TaskIDEQ(existing.ID),
+		).
+		Select(attachment.FieldStoredFilename).
+		Strings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query task attachments: %w", err)
+	}
+
+	if _, err := tx.TaskComment.Delete().
+		Where(
+			taskcomment.OrganizationIDEQ(orgID),
+			taskcomment.TaskIDEQ(existing.ID),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete task comments: %w", err)
+	}
+
+	if _, err := tx.Attachment.Delete().
+		Where(
+			attachment.OrganizationIDEQ(orgID),
+			attachment.TaskIDEQ(existing.ID),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete task attachments: %w", err)
+	}
+
+	if err := tx.Task.DeleteOneID(existing.ID).Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete task: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit task delete transaction: %w", err)
+	}
+
+	return storedFilenames, nil
 }
 
 func (r *entTaskRepository) CreateComment(ctx context.Context, orgID, taskID, authorID uuid.UUID, content string) (*ent.TaskComment, error) {

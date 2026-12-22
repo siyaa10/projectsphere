@@ -31,6 +31,7 @@ type ProjectService interface {
 type projectService struct {
 	projectRepo repository.ProjectRepository
 	userRepo    repository.UserRepository
+	storage     *util.LocalFileStorage
 	notifSvc    NotificationService
 	auditSvc    AuditService
 	logger      *slog.Logger
@@ -40,6 +41,7 @@ type projectService struct {
 func NewProjectService(
 	projectRepo repository.ProjectRepository,
 	userRepo repository.UserRepository,
+	storage *util.LocalFileStorage,
 	notifSvc NotificationService,
 	auditSvc AuditService,
 	logger *slog.Logger,
@@ -47,6 +49,7 @@ func NewProjectService(
 	return &projectService{
 		projectRepo: projectRepo,
 		userRepo:    userRepo,
+		storage:     storage,
 		notifSvc:    notifSvc,
 		auditSvc:    auditSvc,
 		logger:      logger,
@@ -256,8 +259,21 @@ func (s *projectService) DeleteProject(ctx context.Context, id uuid.UUID) error 
 		return err
 	}
 
-	if err := s.projectRepo.DeleteScoped(ctx, id); err != nil {
+	storedFilenames, err := s.projectRepo.DeleteScoped(ctx, id)
+	if err != nil {
 		return util.AsAppError(err)
+	}
+
+	if s.storage != nil {
+		for _, filename := range storedFilenames {
+			if delErr := s.storage.Delete(filename); delErr != nil {
+				s.logger.Warn("failed to remove attachment file after project deletion",
+					slog.String("project_id", id.String()),
+					slog.String("stored_filename", filename),
+					slog.String("error", delErr.Error()),
+				)
+			}
+		}
 	}
 
 	s.auditSvc.Record(ctx, &orgID, tc.UserID, "PROJECT_DELETED", "PROJECT", &id, fmt.Sprintf("Deleted project '%s'", existing.Name))

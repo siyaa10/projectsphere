@@ -128,42 +128,34 @@ go run ./cmd/demo-seed
 
 ---
 
-### End-to-End Testing (Playwright)
+## End-to-End Testing (Playwright)
 
-ProjectSphere includes a browser-based end-to-end test using Playwright to verify the Super Admin authentication and dashboard workflow against the running application and backend API.
+ProjectSphere includes a Playwright browser-based end-to-end test suite that runs against the Docker-based application.
 
-**Workflow covered:**
-1. Opens the ProjectSphere login page.
-2. Signs in using Super Admin credentials.
-3. Verifies successful authentication and redirection to the dashboard.
-4. Confirms that platform dashboard metrics and activity sections are displayed.
+**Workflows covered:**
+- Super Admin login and dashboard access.
+- Invalid login handling.
+- Organization Admin, Project Manager, and Team Member login and role-specific navigation.
+- Project and task creation and cleanup.
+- Role-based route protection.
+- Sign out and protected-route access after logout.
 
 **Prerequisites:**
 - Docker Compose application running.
 - Frontend accessible at `http://localhost:4201`.
-- Super Admin credentials configured in the root `.env` file.
+- E2E account credentials configured in the root `.env` file.
 
-**Run the E2E test (Windows PowerShell):**
+**Run the E2E tests (Windows PowerShell):**
 
 ```powershell
 cd frontend
-
-# Install Chromium (first-time setup)
-npx playwright install chromium
-
-# Load credentials from the root .env file
-$envLines = Get-Content ..\.env
-$emailLine = $envLines | Where-Object { $_ -match '^SUPER_ADMIN_EMAIL=' } | Select-Object -First 1
-$passwordLine = $envLines | Where-Object { $_ -match '^SUPER_ADMIN_PASSWORD=' } | Select-Object -First 1
-
-$env:SUPER_ADMIN_EMAIL = ($emailLine -split '=', 2)[1].Trim().Trim('"').Trim("'")
-$env:SUPER_ADMIN_PASSWORD = ($passwordLine -split '=', 2)[1].Trim().Trim('"').Trim("'")
-
-# Execute Playwright tests
-npm run test:e2e
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
 ```
 
-**Verified result:** 1 Playwright E2E test passed, covering the Super Admin login-to-dashboard workflow.
+**Verified result:** 8 Playwright E2E tests passed in Chromium against the running Docker application.
+
+---
 
 ## Testing & CI/CD
 
@@ -181,19 +173,38 @@ cd frontend
 npm test -- --watch=false
 npm run build
 
+# Playwright browser E2E tests
+npm run test:e2e
+
 # Docker Compose configuration validation
 docker compose config --quiet
 ```
 
-### Verified Test Scope
+### Verified Test Results
 
-- **Backend (`go test -count=1 ./...`)**: Passed across `internal/handler`, `internal/seed`, and `internal/util` using an isolated in-memory SQLite database (`modernc.org/sqlite`), covering auth, JWT, RBAC, onboarding, member-removal revocation, cross-tenant isolation, dashboards, attachments, notifications, audit logs, and demo seed idempotency.
-- **Frontend (`npm test -- --watch=false`)**: Passed (`14/14` tests across `src/app/app.spec.ts` and `src/app/e2e-workflow.spec.ts` using Angular TestBed, Router, `authInterceptor`, and `HttpTestingController`).
-- **Live Browser E2E**: Playwright browser-based E2E tests are **not** configured or executed in this repository; end-to-end UI workflows are verified via Angular's `HttpTestingController` integration suite and Go HTTP E2E tests.
+| Test Suite | Tests Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Go backend | 16 | 0 | 0 |
+| Angular / Vitest | 16 | 0 | 0 |
+| Playwright E2E | 8 | 0 | 0 |
+| **Total automated tests** | **40** | **0** | **0** |
 
-See [docs/TEST_DOCUMENTATION.md](docs/TEST_DOCUMENTATION.md) for the full test matrix.
+The Go tests use an isolated in-memory SQLite database. The Playwright suite was run against the Docker-based application. Postman API requests were executed separately and are not included in the automated test total.
+
+See [TESTING.md](TESTING.md) for the test cases, execution details, and evidence.
+
+### Postman API Tests
+
+The `postman/` folder contains the ProjectSphere API test collection, local environment, and usage notes:
+
+- `ProjectSphere_API_Tests_Final_15.postman_collection.json`
+- `ProjectSphere_Local.postman_environment.json`
+- `README_Final_Postman_15.md`
+
+The collection contains 15 selected API requests covering health, authentication, organization and employee management, role restrictions, projects, tasks, comments, and dashboard access.
 
 ### GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+
 Runs on `push` and `pull_request` to `main`:
 - `backend`: `gofmt` check, `go test -count=1 ./...`, and Go binary builds.
 - `frontend`: `npm ci`, `npm test -- --watch=false`, and `npm run build`.

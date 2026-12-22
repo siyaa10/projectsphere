@@ -136,3 +136,15 @@ func (s *LocalFileStorage) ResolvePath(storedFilename string) (string, error) {
 
 	return absCandidate, nil
 }
+
+// Delete removes a previously stored file if it exists. Missing files are ignored.
+func (s *LocalFileStorage) Delete(storedFilename string) error {
+	path, err := s.ResolvePath(storedFilename)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove stored file %q: %w", storedFilename, err)
+	}
+	return nil
+}

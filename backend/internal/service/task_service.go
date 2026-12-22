@@ -309,8 +309,21 @@ func (s *taskService) DeleteTask(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	if err := s.taskRepo.DeleteScoped(ctx, id); err != nil {
+	storedFilenames, err := s.taskRepo.DeleteScoped(ctx, id)
+	if err != nil {
 		return util.AsAppError(err)
+	}
+
+	if s.storage != nil {
+		for _, filename := range storedFilenames {
+			if delErr := s.storage.Delete(filename); delErr != nil {
+				s.logger.Warn("failed to remove attachment file after task deletion",
+					slog.String("task_id", id.String()),
+					slog.String("stored_filename", filename),
+					slog.String("error", delErr.Error()),
+				)
+			}
+		}
 	}
 
 	s.auditSvc.Record(ctx, &orgID, tc.UserID, "TASK_DELETED", "TASK", &id, fmt.Sprintf("Deleted task '%s'", existing.Title))

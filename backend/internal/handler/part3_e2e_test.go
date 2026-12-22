@@ -7,9 +7,15 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/aurex/projectsphere/backend/ent/attachment"
+	"github.com/aurex/projectsphere/backend/ent/project"
+	"github.com/aurex/projectsphere/backend/ent/projectmember"
+	"github.com/aurex/projectsphere/backend/ent/task"
+	"github.com/aurex/projectsphere/backend/ent/taskcomment"
 	"github.com/aurex/projectsphere/backend/ent/user"
 	"github.com/aurex/projectsphere/backend/internal/dto"
 	"github.com/aurex/projectsphere/backend/internal/repository"
@@ -465,5 +471,310 @@ func TestRemovedProjectMemberAccessRevoked(t *testing.T) {
 	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/attachments/"+att.ID.String()+"/download", nil, pmLogin.AccessToken)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 for PM downloading attachment after member removal, got %d", w.Code)
+	}
+}
+
+func TestProjectAndTaskDeletionCascadesAndRollback(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	ctx := context.Background()
+
+	orgA, err := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:          "Cascade Org A",
+		ContactEmail:  "contact@cascade-a.test",
+		AdminFullName: "Admin A",
+		AdminEmail:    "admin@cascade-a.test",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization A failed: %v", err)
+	}
+	orgB, err := env.OrgService.CreateOrganization(ctx, dto.CreateOrganizationRequest{
+		Name:          "Cascade Org B",
+		ContactEmail:  "contact@cascade-b.test",
+		AdminFullName: "Admin B",
+		AdminEmail:    "admin@cascade-b.test",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization B failed: %v", err)
+	}
+
+	pwHash, _ := util.HashPassword("StrongPass!123")
+	pmA, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "PM A",
+		Email:          "pm@cascade-a.test",
+		PasswordHash:   pwHash,
+		Role:           user.RolePROJECT_MANAGER,
+		Status:         user.StatusACTIVE,
+	})
+	otherPMA, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "Other PM A",
+		Email:          "other-pm@cascade-a.test",
+		PasswordHash:   pwHash,
+		Role:           user.RolePROJECT_MANAGER,
+		Status:         user.StatusACTIVE,
+	})
+	tmA, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgA.ID,
+		FullName:       "TM A",
+		Email:          "tm@cascade-a.test",
+		PasswordHash:   pwHash,
+		Role:           user.RoleTEAM_MEMBER,
+		Status:         user.StatusACTIVE,
+	})
+	adminB, _ := env.UserRepo.Create(ctx, repository.CreateUserParams{
+		OrganizationID: &orgB.ID,
+		FullName:       "Admin User B",
+		Email:          "adminuser@cascade-b.test",
+		PasswordHash:   pwHash,
+		Role:           user.RoleORGANIZATION_ADMIN,
+		Status:         user.StatusACTIVE,
+	})
+
+	pmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: pmA.Email, Password: "StrongPass!123"})
+	otherPMLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: otherPMA.Email, Password: "StrongPass!123"})
+	tmLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: tmA.Email, Password: "StrongPass!123"})
+	adminBLogin, _ := env.AuthService.Login(ctx, dto.LoginRequest{Email: adminB.Email, Password: "StrongPass!123"})
+
+	// 1. Project with no dependencies
+	w := doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:      "Empty Project",
+		Priority:  "LOW",
+		Status:    "PLANNING",
+		ManagerID: &pmA.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating empty project, got %d: %s", w.Code, w.Body.String())
+	}
+	var emptyProj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &emptyProj)
+
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+emptyProj.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting empty project, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 2. Project with memberships only
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:      "Members Only Project",
+		Priority:  "MEDIUM",
+		Status:    "ACTIVE",
+		ManagerID: &pmA.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating members-only project, got %d: %s", w.Code, w.Body.String())
+	}
+	var membersProj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &membersProj)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects/"+membersProj.ID.String()+"/members", dto.AddProjectMemberRequest{
+		UserID:      tmA.ID,
+		ProjectRole: "MEMBER",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 adding member, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+membersProj.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting project with memberships, got %d: %s", w.Code, w.Body.String())
+	}
+	if cnt, _ := env.Client.ProjectMember.Query().Where(projectmember.ProjectIDEQ(membersProj.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 remaining project members, got %d", cnt)
+	}
+
+	// 3. Project with memberships, tasks, comments, and attachments
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:      "Full Cascade Project",
+		Priority:  "HIGH",
+		Status:    "ACTIVE",
+		ManagerID: &pmA.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating full cascade project, got %d: %s", w.Code, w.Body.String())
+	}
+	var fullProj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &fullProj)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects/"+fullProj.ID.String()+"/members", dto.AddProjectMemberRequest{
+		UserID:      tmA.ID,
+		ProjectRole: "MEMBER",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 adding member to full project, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks", dto.CreateTaskRequest{
+		ProjectID:  fullProj.ID,
+		Title:      "Task To Keep Until Project Delete",
+		Priority:   "HIGH",
+		Status:     "TODO",
+		AssigneeID: &tmA.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating task 1, got %d: %s", w.Code, w.Body.String())
+	}
+	var task1 dto.TaskResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &task1)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks/"+task1.ID.String()+"/comments", dto.CreateCommentRequest{
+		Content: "Project cascade comment",
+	}, tmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating comment on task 1, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = uploadMultipart(t, env.Router, "/api/tasks/"+task1.ID.String()+"/attachments", "project-doc.txt", []byte("project attachment payload"), pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 uploading attachment on task 1, got %d: %s", w.Code, w.Body.String())
+	}
+	var att1 dto.AttachmentResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &att1)
+
+	att1Ent, err := env.Client.Attachment.Get(ctx, att1.ID)
+	if err != nil {
+		t.Fatalf("failed to fetch attachment 1 from db: %v", err)
+	}
+	att1Path, err := env.Storage.ResolvePath(att1Ent.StoredFilename)
+	if err != nil {
+		t.Fatalf("failed to resolve attachment 1 path: %v", err)
+	}
+	if _, err := os.Stat(att1Path); err != nil {
+		t.Fatalf("expected attachment 1 file to exist on disk before deletion: %v", err)
+	}
+
+	// 4. Unauthorized & cross-tenant deletion checks
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+fullProj.ID.String(), nil, tmLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for team member deleting project, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+fullProj.ID.String(), nil, otherPMLogin.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-managing PM deleting project, got %d", w.Code)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+fullProj.ID.String(), nil, adminBLogin.AccessToken)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for cross-tenant org admin deleting project, got %d", w.Code)
+	}
+
+	// 5. Rollback when DB deletion fails mid-transaction (simulated via SQLite trigger)
+	if _, err := env.DB.ExecContext(ctx, `CREATE TRIGGER fail_project_delete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'simulated delete failure'); END;`); err != nil {
+		t.Fatalf("failed to create rollback trigger: %v", err)
+	}
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+fullProj.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when project delete trigger aborts transaction, got %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := env.DB.ExecContext(ctx, `DROP TRIGGER fail_project_delete;`); err != nil {
+		t.Fatalf("failed to drop rollback trigger: %v", err)
+	}
+
+	// Verify transaction rolled back completely and physical attachment file was NOT deleted
+	if cnt, _ := env.Client.Project.Query().Where(project.IDEQ(fullProj.ID)).Count(ctx); cnt != 1 {
+		t.Fatalf("expected project to survive rolled back delete, got count %d", cnt)
+	}
+	if cnt, _ := env.Client.ProjectMember.Query().Where(projectmember.ProjectIDEQ(fullProj.ID)).Count(ctx); cnt == 0 {
+		t.Fatalf("expected project members to survive rolled back delete")
+	}
+	if cnt, _ := env.Client.Task.Query().Where(task.ProjectIDEQ(fullProj.ID)).Count(ctx); cnt != 1 {
+		t.Fatalf("expected tasks to survive rolled back delete, got count %d", cnt)
+	}
+	if cnt, _ := env.Client.TaskComment.Query().Where(taskcomment.TaskIDEQ(task1.ID)).Count(ctx); cnt != 1 {
+		t.Fatalf("expected comments to survive rolled back delete, got count %d", cnt)
+	}
+	if cnt, _ := env.Client.Attachment.Query().Where(attachment.TaskIDEQ(task1.ID)).Count(ctx); cnt != 1 {
+		t.Fatalf("expected attachments to survive rolled back delete, got count %d", cnt)
+	}
+	if _, err := os.Stat(att1Path); err != nil {
+		t.Fatalf("expected physical attachment file to remain after rolled back delete: %v", err)
+	}
+
+	// 6. Successful cascade deletion of project with memberships, tasks, comments, and attachments
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/projects/"+fullProj.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting full cascade project, got %d: %s", w.Code, w.Body.String())
+	}
+	if cnt, _ := env.Client.Project.Query().Where(project.IDEQ(fullProj.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 projects after delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.ProjectMember.Query().Where(projectmember.ProjectIDEQ(fullProj.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 project members after delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.Task.Query().Where(task.ProjectIDEQ(fullProj.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 tasks after delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.TaskComment.Query().Where(taskcomment.TaskIDEQ(task1.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 comments after delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.Attachment.Query().Where(attachment.TaskIDEQ(task1.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 attachments after delete, got %d", cnt)
+	}
+	if _, err := os.Stat(att1Path); !os.IsNotExist(err) {
+		t.Fatalf("expected physical attachment file to be deleted after commit, stat err=%v", err)
+	}
+
+	// 7. Task deletion with comments and attachments
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/projects", dto.CreateProjectRequest{
+		Name:      "Task Delete Project",
+		Priority:  "MEDIUM",
+		Status:    "ACTIVE",
+		ManagerID: &pmA.ID,
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating task-delete project, got %d: %s", w.Code, w.Body.String())
+	}
+	var taskProj dto.ProjectResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &taskProj)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks", dto.CreateTaskRequest{
+		ProjectID: taskProj.ID,
+		Title:     "Task With Deps",
+		Priority:  "MEDIUM",
+		Status:    "TODO",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating task with deps, got %d: %s", w.Code, w.Body.String())
+	}
+	var task2 dto.TaskResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &task2)
+
+	w = doJSONRequest(t, env.Router, http.MethodPost, "/api/tasks/"+task2.ID.String()+"/comments", dto.CreateCommentRequest{
+		Content: "Task delete comment",
+	}, pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating comment on task 2, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = uploadMultipart(t, env.Router, "/api/tasks/"+task2.ID.String()+"/attachments", "task-doc.txt", []byte("task attachment payload"), pmLogin.AccessToken)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 uploading attachment on task 2, got %d: %s", w.Code, w.Body.String())
+	}
+	var att2 dto.AttachmentResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &att2)
+
+	att2Ent, err := env.Client.Attachment.Get(ctx, att2.ID)
+	if err != nil {
+		t.Fatalf("failed to fetch attachment 2 from db: %v", err)
+	}
+	att2Path, err := env.Storage.ResolvePath(att2Ent.StoredFilename)
+	if err != nil {
+		t.Fatalf("failed to resolve attachment 2 path: %v", err)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodDelete, "/api/tasks/"+task2.ID.String(), nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting task with comments and attachments, got %d: %s", w.Code, w.Body.String())
+	}
+	if cnt, _ := env.Client.Task.Query().Where(task.IDEQ(task2.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 tasks after task delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.TaskComment.Query().Where(taskcomment.TaskIDEQ(task2.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 comments after task delete, got %d", cnt)
+	}
+	if cnt, _ := env.Client.Attachment.Query().Where(attachment.TaskIDEQ(task2.ID)).Count(ctx); cnt != 0 {
+		t.Fatalf("expected 0 attachments after task delete, got %d", cnt)
+	}
+	if _, err := os.Stat(att2Path); !os.IsNotExist(err) {
+		t.Fatalf("expected task physical attachment file to be deleted after commit, stat err=%v", err)
 	}
 }

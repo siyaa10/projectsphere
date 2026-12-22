@@ -70,7 +70,7 @@ func main() {
 	invService := service.NewInvitationService(client, invRepo, auditService, logger)
 	orgService := service.NewOrganizationService(client, orgRepo, userRepo, auditService, cfg.AppEnv, logger)
 	userService := service.NewUserService(userRepo, invRepo, auditService, logger)
-	projectService := service.NewProjectService(projectRepo, userRepo, notifService, auditService, logger)
+	projectService := service.NewProjectService(projectRepo, userRepo, storage, notifService, auditService, logger)
 	taskService := service.NewTaskService(taskRepo, projectRepo, userRepo, storage, notifService, auditService, logger)
 	dashboardService := service.NewDashboardService(client)
 

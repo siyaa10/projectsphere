@@ -2,12 +2,16 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aurex/projectsphere/backend/ent"
+	"github.com/aurex/projectsphere/backend/ent/attachment"
 	"github.com/aurex/projectsphere/backend/ent/project"
 	"github.com/aurex/projectsphere/backend/ent/projectmember"
+	"github.com/aurex/projectsphere/backend/ent/task"
+	"github.com/aurex/projectsphere/backend/ent/taskcomment"
 	"github.com/aurex/projectsphere/backend/internal/dto"
 	"github.com/aurex/projectsphere/backend/internal/util"
 	"github.com/google/uuid"
@@ -43,7 +47,7 @@ type ProjectRepository interface {
 	GetByIDScoped(ctx context.Context, id uuid.UUID) (*ent.Project, error)
 	ListScoped(ctx context.Context, filter dto.ProjectFilter, pg util.PaginationParams, restrictToUserID *uuid.UUID) ([]*ent.Project, int, error)
 	UpdateScoped(ctx context.Context, id uuid.UUID, params UpdateProjectParams) (*ent.Project, error)
-	DeleteScoped(ctx context.Context, id uuid.UUID) error
+	DeleteScoped(ctx context.Context, id uuid.UUID) ([]string, error)
 
 	AddMember(ctx context.Context, orgID, projectID, userID uuid.UUID, role projectmember.ProjectRole) (*ent.ProjectMember, error)
 	UpsertMemberRole(ctx context.Context, orgID, projectID, userID uuid.UUID, role projectmember.ProjectRole) error
@@ -216,12 +220,78 @@ func (r *entProjectRepository) UpdateScoped(ctx context.Context, id uuid.UUID, p
 	return r.GetByIDScoped(ctx, existing.ID)
 }
 
-func (r *entProjectRepository) DeleteScoped(ctx context.Context, id uuid.UUID) error {
+func (r *entProjectRepository) DeleteScoped(ctx context.Context, id uuid.UUID) ([]string, error) {
 	existing, err := r.GetByIDScoped(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return r.client.Project.DeleteOneID(existing.ID).Exec(ctx)
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("start project delete transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	orgID := existing.OrganizationID
+
+	storedFilenames, err := tx.Attachment.Query().
+		Where(
+			attachment.OrganizationIDEQ(orgID),
+			attachment.HasTaskWith(task.ProjectIDEQ(existing.ID)),
+		).
+		Select(attachment.FieldStoredFilename).
+		Strings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query project attachments: %w", err)
+	}
+
+	if _, err := tx.TaskComment.Delete().
+		Where(
+			taskcomment.OrganizationIDEQ(orgID),
+			taskcomment.HasTaskWith(task.ProjectIDEQ(existing.ID)),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete project task comments: %w", err)
+	}
+
+	if _, err := tx.Attachment.Delete().
+		Where(
+			attachment.OrganizationIDEQ(orgID),
+			attachment.HasTaskWith(task.ProjectIDEQ(existing.ID)),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete project attachments: %w", err)
+	}
+
+	if _, err := tx.Task.Delete().
+		Where(
+			task.OrganizationIDEQ(orgID),
+			task.ProjectIDEQ(existing.ID),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete project tasks: %w", err)
+	}
+
+	if _, err := tx.ProjectMember.Delete().
+		Where(
+			projectmember.OrganizationIDEQ(orgID),
+			projectmember.ProjectIDEQ(existing.ID),
+		).
+		Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete project members: %w", err)
+	}
+
+	if err := tx.Project.DeleteOneID(existing.ID).Exec(ctx); err != nil {
+		return nil, fmt.Errorf("delete project: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit project delete transaction: %w", err)
+	}
+
+	return storedFilenames, nil
 }
 
 func (r *entProjectRepository) AddMember(ctx context.Context, orgID, projectID, userID uuid.UUID, role projectmember.ProjectRole) (*ent.ProjectMember, error) {
