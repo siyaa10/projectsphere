@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/aurex/projectsphere/backend/ent"
@@ -84,26 +85,39 @@ func (s *dashboardService) GetDashboard(ctx context.Context) (*dto.DashboardResp
 }
 
 func (s *dashboardService) buildSuperAdminDashboard(ctx context.Context) (*dto.SuperAdminDashboard, error) {
-	totalOrgs, err := s.client.Organization.Query().Count(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
-	}
-	activeOrgs, err := s.client.Organization.Query().Where(organization.StatusEQ(organization.StatusACTIVE)).Count(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
-	}
-	inactiveOrgs, err := s.client.Organization.Query().Where(organization.StatusEQ(organization.StatusINACTIVE)).Count(ctx)
+	allOrgs, err := s.client.Organization.Query().
+		Order(ent.Desc(organization.FieldCreatedAt)).
+		All(ctx)
 	if err != nil {
 		return nil, util.NewInternalError(err)
 	}
 
-	recentOrgs, err := s.client.Organization.Query().Order(ent.Desc(organization.FieldCreatedAt)).Limit(5).All(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
+	var activeOrgs, inactiveOrgs int
+	monthCounts := make(map[string]int)
+	recentOrgs := make([]dto.OrganizationResponse, 0, 5)
+
+	for i, o := range allOrgs {
+		if o.Status == organization.StatusACTIVE {
+			activeOrgs++
+		} else {
+			inactiveOrgs++
+		}
+		monthKey := o.CreatedAt.UTC().Format("2006-01")
+		monthCounts[monthKey]++
+		if i < 5 {
+			recentOrgs = append(recentOrgs, toOrganizationResponse(o))
+		}
 	}
-	orgList := make([]dto.OrganizationResponse, 0, len(recentOrgs))
-	for _, o := range recentOrgs {
-		orgList = append(orgList, toOrganizationResponse(o))
+
+	months := make([]string, 0, len(monthCounts))
+	for m := range monthCounts {
+		months = append(months, m)
+	}
+	sort.Strings(months)
+
+	trend := make([]dto.MonthlyCountItem, 0, len(months))
+	for _, m := range months {
+		trend = append(trend, dto.MonthlyCountItem{Month: m, Count: monthCounts[m]})
 	}
 
 	platformLogs, err := s.client.AuditLog.Query().
@@ -121,10 +135,11 @@ func (s *dashboardService) buildSuperAdminDashboard(ctx context.Context) (*dto.S
 	}
 
 	return &dto.SuperAdminDashboard{
-		TotalOrganizations:     totalOrgs,
+		TotalOrganizations:     len(allOrgs),
 		ActiveOrganizations:    activeOrgs,
 		InactiveOrganizations:  inactiveOrgs,
-		RecentOrganizations:    orgList,
+		RegistrationTrend:      trend,
+		RecentOrganizations:    recentOrgs,
 		RecentPlatformActivity: logList,
 	}, nil
 }
@@ -142,36 +157,50 @@ func (s *dashboardService) buildOrgAdminDashboard(ctx context.Context, orgID uui
 	}
 	inactiveEmp := totalEmp - activeEmp
 
-	projects, err := s.client.Project.Query().Where(project.OrganizationIDEQ(orgID)).All(ctx)
+	projects, err := s.client.Project.Query().
+		Where(project.OrganizationIDEQ(orgID)).
+		WithTasks().
+		Order(ent.Desc(project.FieldCreatedAt)).
+		All(ctx)
 	if err != nil {
 		return nil, util.NewInternalError(err)
-	}
-	statusSummary := map[string]int{
-		"PLANNING":  0,
-		"ACTIVE":    0,
-		"ON_HOLD":   0,
-		"COMPLETED": 0,
-		"ARCHIVED":  0,
-	}
-	for _, p := range projects {
-		statusSummary[string(p.Status)]++
 	}
 
-	totalTasks, err := s.client.Task.Query().Where(task.OrganizationIDEQ(orgID)).Count(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
-	}
-	completedTasks, err := s.client.Task.Query().Where(task.OrganizationIDEQ(orgID), task.StatusEQ(task.StatusCOMPLETED)).Count(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
-	}
-	overdueTasks, err := s.client.Task.Query().Where(
-		task.OrganizationIDEQ(orgID),
-		task.StatusNEQ(task.StatusCOMPLETED),
-		task.DueDateLT(now),
-	).Count(ctx)
-	if err != nil {
-		return nil, util.NewInternalError(err)
+	statusSummary := newProjectStatusMap()
+	taskStatusSummary := newTaskStatusMap()
+	progressItems := make([]dto.ProjectProgressItem, 0, len(projects))
+
+	var totalTasks, completedTasks, overdueTasks int
+
+	for i, p := range projects {
+		statusSummary[string(p.Status)]++
+		pTotal := len(p.Edges.Tasks)
+		pCompleted := 0
+		for _, t := range p.Edges.Tasks {
+			totalTasks++
+			taskStatusSummary[string(t.Status)]++
+			if t.Status == task.StatusCOMPLETED {
+				completedTasks++
+				pCompleted++
+			} else if t.DueDate != nil && t.DueDate.Before(now) {
+				overdueTasks++
+			}
+		}
+		if i < 6 {
+			pct := 0
+			if pTotal > 0 {
+				pct = (pCompleted * 100) / pTotal
+			}
+			progressItems = append(progressItems, dto.ProjectProgressItem{
+				ID:              p.ID,
+				Name:            p.Name,
+				Status:          string(p.Status),
+				Priority:        string(p.Priority),
+				TotalTasks:      pTotal,
+				CompletedTasks:  pCompleted,
+				ProgressPercent: pct,
+			})
+		}
 	}
 
 	logs, err := s.client.AuditLog.Query().
@@ -193,17 +222,21 @@ func (s *dashboardService) buildOrgAdminDashboard(ctx context.Context, orgID uui
 		ActiveEmployees:      activeEmp,
 		InactiveEmployees:    inactiveEmp,
 		TotalProjects:        len(projects),
+		ActiveProjects:       statusSummary[string(project.StatusACTIVE)],
 		ProjectStatusSummary: statusSummary,
 		TotalTasks:           totalTasks,
 		CompletedTasks:       completedTasks,
 		PendingTasks:         totalTasks - completedTasks,
 		OverdueTasks:         overdueTasks,
+		TaskStatusSummary:    taskStatusSummary,
+		ProjectProgress:      progressItems,
 		RecentActivity:       logList,
 	}, nil
 }
 
 func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, orgID, managerID uuid.UUID) (*dto.ProjectManagerDashboard, error) {
 	now := time.Now().UTC()
+	upcomingCutoff := now.Add(7 * 24 * time.Hour)
 
 	projects, err := s.client.Project.Query().
 		Where(
@@ -213,7 +246,9 @@ func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, org
 				project.HasMembersWith(projectmember.UserIDEQ(managerID)),
 			),
 		).
-		WithTasks().
+		WithTasks(func(tq *ent.TaskQuery) {
+			tq.WithProject().WithAssignee().WithCreator()
+		}).
 		Order(ent.Desc(project.FieldCreatedAt)).
 		All(ctx)
 	if err != nil {
@@ -221,26 +256,39 @@ func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, org
 	}
 
 	var (
-		progressItems  = make([]dto.ProjectProgressItem, 0, len(projects))
-		totalTasks     int
-		assignedTasks  int
-		completedTasks int
-		overdueTasks   int
+		progressItems       = make([]dto.ProjectProgressItem, 0, len(projects))
+		activeProjectsCount int
+		totalTasks          int
+		assignedTasks       int
+		completedTasks      int
+		overdueTasks        int
+		taskStatusSummary   = newTaskStatusMap()
+		taskPrioritySummary = newTaskPriorityMap()
+		upcomingCandidates  []*ent.Task
 	)
 
 	for _, p := range projects {
+		if p.Status == project.StatusACTIVE {
+			activeProjectsCount++
+		}
 		pTotal := len(p.Edges.Tasks)
 		pCompleted := 0
 		for _, t := range p.Edges.Tasks {
 			totalTasks++
+			taskStatusSummary[string(t.Status)]++
+			taskPrioritySummary[string(t.Priority)]++
 			if t.AssigneeID != nil {
 				assignedTasks++
 			}
 			if t.Status == task.StatusCOMPLETED {
 				completedTasks++
 				pCompleted++
-			} else if t.DueDate != nil && t.DueDate.Before(now) {
-				overdueTasks++
+			} else if t.DueDate != nil {
+				if t.DueDate.Before(now) {
+					overdueTasks++
+				} else if !t.DueDate.After(upcomingCutoff) {
+					upcomingCandidates = append(upcomingCandidates, t)
+				}
 			}
 		}
 		pct := 0
@@ -256,6 +304,14 @@ func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, org
 			CompletedTasks:  pCompleted,
 			ProgressPercent: pct,
 		})
+	}
+
+	sort.Slice(upcomingCandidates, func(i, j int) bool {
+		return upcomingCandidates[i].DueDate.Before(*upcomingCandidates[j].DueDate)
+	})
+	upcomingTasks := make([]dto.TaskResponse, 0, 5)
+	for i := 0; i < len(upcomingCandidates) && i < 5; i++ {
+		upcomingTasks = append(upcomingTasks, toTaskResponse(upcomingCandidates[i]))
 	}
 
 	logs, err := s.client.AuditLog.Query().
@@ -277,12 +333,16 @@ func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, org
 
 	return &dto.ProjectManagerDashboard{
 		ManagedProjectsCount: len(projects),
+		ActiveProjectsCount:  activeProjectsCount,
 		ManagedProjects:      progressItems,
 		TotalTasks:           totalTasks,
 		AssignedTasks:        assignedTasks,
 		CompletedTasks:       completedTasks,
 		PendingTasks:         totalTasks - completedTasks,
 		OverdueTasks:         overdueTasks,
+		TaskStatusSummary:    taskStatusSummary,
+		TaskPrioritySummary:  taskPrioritySummary,
+		UpcomingTasks:        upcomingTasks,
 		RecentActivity:       logList,
 	}, nil
 }
@@ -290,6 +350,7 @@ func (s *dashboardService) buildProjectManagerDashboard(ctx context.Context, org
 func (s *dashboardService) buildTeamMemberDashboard(ctx context.Context, orgID, userID uuid.UUID) (*dto.TeamMemberDashboard, error) {
 	now := time.Now().UTC()
 	soon := now.Add(48 * time.Hour)
+	upcomingCutoff := now.Add(7 * 24 * time.Hour)
 
 	tasks, err := s.client.Task.Query().
 		Where(
@@ -312,13 +373,19 @@ func (s *dashboardService) buildTeamMemberDashboard(ctx context.Context, orgID, 
 	}
 
 	var (
-		inProgress int
-		completed  int
-		overdue    int
-		dueSoon    int
-		taskDTOs   = make([]dto.TaskResponse, 0, len(tasks))
+		inProgress          int
+		completed           int
+		overdue             int
+		dueSoon             int
+		taskStatusSummary   = newTaskStatusMap()
+		taskPrioritySummary = newTaskPriorityMap()
+		taskDTOs            = make([]dto.TaskResponse, 0, len(tasks))
+		upcomingTasks       = make([]dto.TaskResponse, 0, 5)
 	)
 	for i, t := range tasks {
+		taskStatusSummary[string(t.Status)]++
+		taskPrioritySummary[string(t.Priority)]++
+
 		if t.Status == task.StatusIN_PROGRESS {
 			inProgress++
 		}
@@ -327,13 +394,23 @@ func (s *dashboardService) buildTeamMemberDashboard(ctx context.Context, orgID, 
 		} else if t.DueDate != nil {
 			if t.DueDate.Before(now) {
 				overdue++
-			} else if t.DueDate.Before(soon) {
-				dueSoon++
+			} else {
+				if t.DueDate.Before(soon) {
+					dueSoon++
+				}
+				if !t.DueDate.After(upcomingCutoff) && len(upcomingTasks) < 5 {
+					upcomingTasks = append(upcomingTasks, toTaskResponse(t))
+				}
 			}
 		}
 		if i < 10 {
 			taskDTOs = append(taskDTOs, toTaskResponse(t))
 		}
+	}
+
+	completionPct := 0
+	if len(tasks) > 0 {
+		completionPct = (completed * 100) / len(tasks)
 	}
 
 	projects, err := s.client.Project.Query().
@@ -368,10 +445,43 @@ func (s *dashboardService) buildTeamMemberDashboard(ctx context.Context, orgID, 
 		MyTasksTotal:        len(tasks),
 		InProgressTasks:     inProgress,
 		CompletedTasks:      completed,
+		PendingTasks:        len(tasks) - completed,
 		OverdueTasks:        overdue,
 		DueSoonTasks:        dueSoon,
+		CompletionPercent:   completionPct,
+		TaskStatusSummary:   taskStatusSummary,
+		TaskPrioritySummary: taskPrioritySummary,
+		UpcomingTasks:       upcomingTasks,
 		MyTasks:             taskDTOs,
 		MyProjects:          projectDTOs,
 		RecentNotifications: notifDTOs,
 	}, nil
+}
+
+func newProjectStatusMap() map[string]int {
+	return map[string]int{
+		"PLANNING":  0,
+		"ACTIVE":    0,
+		"ON_HOLD":   0,
+		"COMPLETED": 0,
+		"ARCHIVED":  0,
+	}
+}
+
+func newTaskStatusMap() map[string]int {
+	return map[string]int{
+		"TODO":        0,
+		"IN_PROGRESS": 0,
+		"IN_REVIEW":   0,
+		"COMPLETED":   0,
+	}
+}
+
+func newTaskPriorityMap() map[string]int {
+	return map[string]int{
+		"LOW":      0,
+		"MEDIUM":   0,
+		"HIGH":     0,
+		"CRITICAL": 0,
+	}
 }

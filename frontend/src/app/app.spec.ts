@@ -11,6 +11,10 @@ import { AcceptInvitationComponent } from './features/onboarding/accept-invitati
 import { EmployeeListComponent } from './features/users/employee-list.component';
 import { ProjectDetailComponent } from './features/projects/project-detail.component';
 import { ProfileComponent } from './features/profile/profile.component';
+import { DonutChartComponent } from './shared/components/donut-chart.component';
+import { BarChartComponent } from './shared/components/bar-chart.component';
+import { TrendChartComponent } from './shared/components/trend-chart.component';
+import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { AuthService } from './core/services/auth.service';
 import { ProjectService } from './core/services/project.service';
 import { InvitationService } from './core/services/invitation.service';
@@ -258,6 +262,75 @@ describe('ProjectSphere Frontend', () => {
 
     expect(fixture.componentInstance.profile()?.full_name).toBe('Rachel Green');
     expect(fixture.componentInstance.profile()?.organization_code).toBe('meridian-demo');
+    httpMock.verify();
+  });
+
+  it('should render DonutChartComponent, BarChartComponent, and TrendChartComponent for populated and empty datasets', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DonutChartComponent, BarChartComponent, TrendChartComponent],
+    }).compileComponents();
+
+    const donutFixture = TestBed.createComponent(DonutChartComponent);
+    donutFixture.componentRef.setInput('segments', [
+      { label: 'Active', value: 3, color: '#059669' },
+      { label: 'Inactive', value: 1, color: '#dc2626' },
+    ]);
+    donutFixture.detectChanges();
+    expect(donutFixture.componentInstance.total()).toBe(4);
+    expect(donutFixture.componentInstance.arcs().length).toBe(2);
+
+    const emptyDonut = TestBed.createComponent(DonutChartComponent);
+    emptyDonut.componentRef.setInput('segments', [{ label: 'Active', value: 0, color: '#059669' }]);
+    emptyDonut.detectChanges();
+    expect(emptyDonut.nativeElement.textContent).toContain('No records available yet.');
+
+    const barFixture = TestBed.createComponent(BarChartComponent);
+    barFixture.componentRef.setInput('items', [
+      { label: 'High', value: 4, color: '#d97706' },
+      { label: 'Low', value: 2, color: '#64748b' },
+    ]);
+    barFixture.detectChanges();
+    expect(barFixture.componentInstance.total()).toBe(6);
+
+    const trendFixture = TestBed.createComponent(TrendChartComponent);
+    trendFixture.componentRef.setInput('points', [
+      { month: '2026-11', count: 2 },
+      { month: '2026-12', count: 5 },
+    ]);
+    trendFixture.detectChanges();
+    expect(trendFixture.componentInstance.plotted().length).toBe(2);
+  });
+
+  it('should compute chart segments in DashboardComponent for Super Admin data', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne((r) => r.method === 'GET' && r.url.endsWith('/dashboard'));
+    req.flush({
+      success: true,
+      data: {
+        role: 'SUPER_ADMIN',
+        super_admin: {
+          total_organizations: 5,
+          active_organizations: 4,
+          inactive_organizations: 1,
+          registration_trend: [{ month: '2026-12', count: 5 }],
+          recent_organizations: [],
+          recent_platform_activity: [],
+        },
+      },
+    });
+
+    expect(fixture.componentInstance.superOrgStatusSegments()).toEqual([
+      { label: 'Active', value: 4, color: '#059669' },
+      { label: 'Inactive', value: 1, color: '#dc2626' },
+    ]);
     httpMock.verify();
   });
 });

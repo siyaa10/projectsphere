@@ -208,20 +208,51 @@ func TestEndToEndProjectTaskCollaborationDashboardsAndSecurity(t *testing.T) {
 		t.Fatalf("expected 200 on read-all, got %d", w.Code)
 	}
 
-	// 7. Dashboards for all 4 roles return real DB-calculated data
-	for _, tc := range []struct {
-		name  string
-		token string
-	}{
-		{"SUPER_ADMIN", superLogin.AccessToken},
-		{"ORGANIZATION_ADMIN", orgAdminLogin.AccessToken},
-		{"PROJECT_MANAGER", pmLogin.AccessToken},
-		{"TEAM_MEMBER", tmLogin.AccessToken},
-	} {
-		w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, tc.token)
-		if w.Code != http.StatusOK {
-			t.Fatalf("expected 200 on /api/dashboard for %s, got %d: %s", tc.name, w.Code, w.Body.String())
-		}
+	// 7. Dashboards for all 4 roles return real DB-calculated analytics
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, superLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/dashboard for SUPER_ADMIN, got %d: %s", w.Code, w.Body.String())
+	}
+	var saDash dto.DashboardResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &saDash)
+	if saDash.SuperAdmin == nil || saDash.SuperAdmin.TotalOrganizations != 2 || len(saDash.SuperAdmin.RegistrationTrend) == 0 {
+		t.Fatalf("unexpected SUPER_ADMIN dashboard analytics: %+v", saDash.SuperAdmin)
+	}
+	if saDash.OrgAdmin != nil || saDash.ProjectManager != nil || saDash.TeamMember != nil {
+		t.Fatal("SUPER_ADMIN dashboard must not expose tenant-specific dashboard payloads")
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, orgAdminLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/dashboard for ORGANIZATION_ADMIN, got %d: %s", w.Code, w.Body.String())
+	}
+	var oaDash dto.DashboardResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &oaDash)
+	if oaDash.OrgAdmin == nil || oaDash.OrgAdmin.ActiveProjects != 1 || oaDash.OrgAdmin.TaskStatusSummary["IN_PROGRESS"] != 1 || len(oaDash.OrgAdmin.ProjectProgress) != 1 {
+		t.Fatalf("unexpected ORGANIZATION_ADMIN dashboard analytics: %+v", oaDash.OrgAdmin)
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, pmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/dashboard for PROJECT_MANAGER, got %d: %s", w.Code, w.Body.String())
+	}
+	var pmDash dto.DashboardResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &pmDash)
+	if pmDash.ProjectManager == nil || pmDash.ProjectManager.ActiveProjectsCount != 1 || pmDash.ProjectManager.TaskPrioritySummary["CRITICAL"] != 1 || len(pmDash.ProjectManager.UpcomingTasks) != 1 {
+		t.Fatalf("unexpected PROJECT_MANAGER dashboard analytics: %+v", pmDash.ProjectManager)
+	}
+	if pmDash.ProjectManager.UpcomingTasks[0].IsOverdue {
+		t.Fatal("UpcomingTasks must not include overdue tasks")
+	}
+
+	w = doJSONRequest(t, env.Router, http.MethodGet, "/api/dashboard", nil, tmLogin.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/dashboard for TEAM_MEMBER, got %d: %s", w.Code, w.Body.String())
+	}
+	var tmDash dto.DashboardResponse
+	_ = json.Unmarshal(parseAPIResp(t, w).Data, &tmDash)
+	if tmDash.TeamMember == nil || tmDash.TeamMember.MyTasksTotal != 1 || tmDash.TeamMember.PendingTasks != 1 || tmDash.TeamMember.TaskStatusSummary["IN_PROGRESS"] != 1 || tmDash.TeamMember.TaskPrioritySummary["CRITICAL"] != 1 {
+		t.Fatalf("unexpected TEAM_MEMBER dashboard analytics: %+v", tmDash.TeamMember)
 	}
 
 	// 8. Audit Logs: Org Admin sees Org A logs; Team Member denied; Super Admin sees only platform logs (never Org A tenant tasks/projects)
